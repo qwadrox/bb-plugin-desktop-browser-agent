@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.5.8 - 2026-11-30
+
+- **Tested with Cua Driver 0.69.0.** Installs and updates now target 0.69.0.
+  Among its fixes: a background click on a macOS text field focuses it
+  instead of pressing it, Windows sends background keys to the exact control,
+  the browser's remote-debugging prompt keeps getting answered while a
+  connection is pending, and the macOS fallback for `page` `query_dom`
+  refuses selectors it cannot apply instead of returning every element.
+- Window reads in the `elements` format now include a link's `url`.
+- Its new `set_agent_cursor_badge`, which shows or hides the session label
+  under the agent cursor, is reachable through `cua_call` like the other
+  cursor settings. Through `set_config`, which stays off by default, the
+  driver can also save default `get_window_state` `max_elements` and
+  `max_depth` values.
 - The agent skill no longer covers `ui_tree_revision`; the driver's own
   tool descriptions do, which keeps the skill to what everyday tasks need.
 
