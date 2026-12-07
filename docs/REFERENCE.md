@@ -130,8 +130,9 @@ while you use other tabs in the same window. Window tools such as
 shares your screen, the first attach brings it to the front once to approve
 the connection, then your app comes back; the connection is reused for up to
 30 minutes idle and 8 hours in total. With the setting off, the plugin refuses
-that attach itself. Brave cannot be attached this way; agents use the
-extension's `browser_*` tools or the window tools there. Turning the setting off blocks those attaches at once, but the running
+that attach itself. Brave can be attached this way from Cua Driver 0.70.0
+on; an older driver refuses it, and agents use the extension's `browser_*`
+tools or the window tools there. Turning the setting off blocks those attaches at once, but the running
 service keeps the grant until it restarts: run `cua-driver stop` to drop it
 now. The plugin never removes a grant itself, since someone else may have
 started the service that way. On Linux and Windows, start
@@ -140,8 +141,8 @@ started the service that way. On Linux and Windows, start
 ## Browser extension (optional)
 
 Cua Driver drives a browser through its window, or attaches to a signed-in
-profile with remote debugging, which it automates only for Chrome, Chromium
-and Edge. The optional **Browser Bridge for bb** extension
+profile with remote debugging, which it automates for Chrome, Chromium, Edge
+and Brave. The optional **Browser Bridge for bb** extension
 ([browser-extension/](../browser-extension/)) works in any Chromium browser,
 Brave included, the way browser agents usually do: the extension uses the
 browser's debugger API on its tabs, so agents click and type in
