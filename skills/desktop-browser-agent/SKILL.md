@@ -197,9 +197,9 @@ refs. If binding is refused, `detail.next_call` names the
 - A browser people use daily is a signed-in profile. Attaching needs the
   **Signed-in browser profiles** setting; if the tool says it is off, ask the
   user instead of working around it.
-- Brave cannot be attached this way (`browser_route_unavailable`). In Brave
-  use the `browser_*` tools, or the window tools; do not loop on
-  `cua_browser_prepare`.
+- Cua Driver before 0.70.0 refuses to attach Brave
+  (`browser_route_unavailable`). Then use the `browser_*` tools, or the
+  window tools; do not loop on `cua_browser_prepare`.
 - `cua_browser_*` tools act on one tab by `tab_id`, whichever tab the user
   is looking at, so the user can keep working in other tabs. Window tools
   see only the tab showing in that window; prefer `cua_browser_*` tools for

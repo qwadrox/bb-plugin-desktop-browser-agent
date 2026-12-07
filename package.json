@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-desktop-browser-agent",
-  "version": "0.5.8",
+  "version": "0.5.9",
   "type": "module",
   "engines": {
     "bb": ">=0.39",

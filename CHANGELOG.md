@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## 0.5.9 - 2026-12-07
+
+- **Tested with Cua Driver 0.73.3.** Installs and updates now target 0.73.3.
+  Among its fixes: `list_windows` without a pid also lists macOS modal panels
+  (alerts, open and save panels), `set_value` on a native text field reaches
+  the app, a press that closes its own window is no longer reported as
+  failed, web content that does not advertise AXPress can be clicked, apps
+  launch with the user's environment, and `get_window_state` no longer hangs
+  on the macOS capture consent read.
+- **Brave attaches like Chrome and Edge.** With **Signed-in browser
+  profiles** on, `cua_browser_prepare` attaches to a signed-in Brave window
+  (Cua Driver 0.70.0 or later). Agents are no longer told that Brave refuses.
+- New options on existing tools: `cua_get_browser_state` can return only a
+  screenshot (`include_snapshot: false`), as JPEG, scaled down
+  (`max_image_dimension`) or cropped (`screenshot_clip`);
+  `cua_browser_download` takes `timeout_ms` for long downloads;
+  `cua_type_text` takes `literal`; and `cua_type_text` and `cua_press_key`
+  take `locked_input`, which sends keys while the screen is locked.
+  `cua_get_window_state` with `query` now caps matching rows, not walked nodes.
+- A desktop-coordinate `cua_scroll` refuses an explicit
+  `delivery_mode: "background"`, since it always uses the real pointer.
+
 ## 0.5.8 - 2026-11-30
 
 - **Tested with Cua Driver 0.69.0.** Installs and updates now target 0.69.0.
