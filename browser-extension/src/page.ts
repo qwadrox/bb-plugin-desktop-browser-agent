@@ -852,8 +852,7 @@ export function extractPage(options: { tab_id: number; requested_url?: string })
         if (excludedSubtree(element)) continue;
         if (tagName(element) === "META" && sensitiveName.test(element.getAttribute("name") ?? element.getAttribute("property") ?? "")) remember(element.getAttribute("content"));
         const controlTag = tagName(element);
-        const inputType = (element.getAttribute("type") ?? "text").toLowerCase();
-        if ((controlTag === "INPUT" && (isPrivate || (inputType !== "checkbox" && inputType !== "radio"))) || controlTag === "TEXTAREA" || (isPrivate && (controlTag === "SELECT" || controlTag === "OPTION"))) remember((element as HTMLInputElement).value);
+        if (isPrivate && /^(INPUT|TEXTAREA|SELECT|OPTION)$/.test(controlTag)) remember((element as HTMLInputElement).value);
         for (const attr of ["href", "src", "content", "action"]) inspectUrl(element.getAttribute(attr));
         for (const attr of ["content", "alt", "lang", "hreflang"]) inspectTextUrls(element.getAttribute(attr));
         if (tagName(element) === "IMG") {

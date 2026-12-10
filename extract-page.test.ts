@@ -29,7 +29,7 @@ describe("fixed public DOM extraction", () => {
   });
 
   it("removes private values and repeated URL secrets from every emitted field", () => {
-    fixture(`<title>Guide FORM_SENTINEL URL_SENTINEL META_SENTINEL ACCOUNT_SENTINEL</title><meta name="csrf-token" content="META_SENTINEL"><meta property="og:image" content="https://reader:PASS_SENTINEL@example.org/cover?token=URL_SENTINEL#secret=HASH_SENTINEL"><meta name="arbitrary" content="ARBITRARY_SENTINEL"><script>const secret = 'SCRIPT_SENTINEL';</script>`, `<article><h1>Public guide</h1><p>FORM_SENTINEL URL_SENTINEL META_SENTINEL ACCOUNT_SENTINEL PASS_SENTINEL HASH_SENTINEL</p><img src="/image?access_token=IMAGE_SENTINEL" alt="FORM_SENTINEL IMAGE_SENTINEL"><form><input value="FORM_SENTINEL"></form><div class="account"><p>ACCOUNT_SENTINEL</p></div><div contenteditable>EDITABLE_SENTINEL</div><p hidden>HIDDEN_SENTINEL</p></article>`);
+    fixture(`<title>Guide FORM_SENTINEL URL_SENTINEL META_SENTINEL ACCOUNT_SENTINEL</title><meta name="csrf-token" content="META_SENTINEL"><meta property="og:image" content="https://reader:PASS_SENTINEL@example.org/cover?token=URL_SENTINEL#secret=HASH_SENTINEL"><meta name="arbitrary" content="ARBITRARY_SENTINEL"><script>const secret = 'SCRIPT_SENTINEL';</script>`, `<article><h1>Public guide</h1><p>FORM_SENTINEL URL_SENTINEL META_SENTINEL ACCOUNT_SENTINEL PASS_SENTINEL HASH_SENTINEL</p><img src="/image?access_token=IMAGE_SENTINEL" alt="FORM_SENTINEL IMAGE_SENTINEL"><form><input data-private value="FORM_SENTINEL"></form><div class="account"><p>ACCOUNT_SENTINEL</p></div><div contenteditable>EDITABLE_SENTINEL</div><p hidden>HIDDEN_SENTINEL</p></article>`);
     const page = extractPage({ tab_id: 1, requested_url: "https://example.org/start?auth=REQUEST_SENTINEL#token=REQUEST_HASH" });
     const json = JSON.stringify(page);
     for (const secret of ["FORM_SENTINEL", "URL_SENTINEL", "META_SENTINEL", "ACCOUNT_SENTINEL", "PASS_SENTINEL", "HASH_SENTINEL", "IMAGE_SENTINEL", "EDITABLE_SENTINEL", "HIDDEN_SENTINEL", "ARBITRARY_SENTINEL", "SCRIPT_SENTINEL", "REQUEST_SENTINEL", "REQUEST_HASH"]) expect(json).not.toContain(secret);
@@ -64,9 +64,23 @@ describe("fixed public DOM extraction", () => {
     }
   });
 
+  it("preserves public search and hidden filter values in URLs and prose", () => {
+    for (const [type, name] of [["search", "q"], ["hidden", "country"]]) {
+      fixture("<title>International information about PublicCountry</title>", `<article><p>International information about PublicCountry.</p><form><label>FILTER_LABEL_SENTINEL<input type="${type}" name="${name}" value="PublicCountry"></label><input type="${type}" name="filter" value="CONTROL_VALUE_SENTINEL"></form></article>`);
+      window.history.replaceState(null, "", "/country/PublicCountry");
+      const page = extractPage({ tab_id: 1, requested_url: "https://example.org/country/PublicCountry" });
+      expect(page.provenance).toMatchObject({ requested_url: "https://example.org/country/PublicCountry", document_url: "https://example.org/country/PublicCountry", final_url: "https://example.org/country/PublicCountry" });
+      expect(page.features.title).toBe("International information about PublicCountry");
+      expect(page.features.visible_text).toBe("International information about PublicCountry.");
+      expect(JSON.stringify(page)).not.toContain("FILTER_LABEL_SENTINEL");
+      expect(JSON.stringify(page)).not.toContain("CONTROL_VALUE_SENTINEL");
+      expect(page.redactions.count).toBe(0);
+    }
+  });
+
   it("still learns explicit auth, password and token controls including private selects", () => {
-    const sentinels = ["PASSWORD_CONTROL_SENTINEL", "CSRF_CONTROL_SENTINEL", "AUTH_CONTROL_SENTINEL", "TOKEN_SELECT_SENTINEL", "TOKEN_OPTION_SENTINEL", "PRIVATE_SELECT_SENTINEL", "PRIVATE_OPTION_SENTINEL", "ACCOUNT_SELECT_SENTINEL", "ACCOUNT_OPTION_SENTINEL"];
-    fixture(`<title>${sentinels.join(" ")}</title>`, `<article><p>Public facts ${sentinels.join(" ")}.</p><form><input type="password" value="PASSWORD_CONTROL_SENTINEL"><input name="csrf-token" value="CSRF_CONTROL_SENTINEL"><input type="checkbox" name="auth" value="AUTH_CONTROL_SENTINEL"><select name="token"><option value="TOKEN_SELECT_SENTINEL">TOKEN_OPTION_SENTINEL</option></select><select data-private><option value="PRIVATE_SELECT_SENTINEL">PRIVATE_OPTION_SENTINEL</option></select><div class="account"><select name="countries"><option value="ACCOUNT_SELECT_SENTINEL">ACCOUNT_OPTION_SENTINEL</option></select></div></form></article>`);
+    const sentinels = ["PASSWORD_CONTROL_SENTINEL", "CSRF_CONTROL_SENTINEL", "AUTH_CONTROL_SENTINEL", "TOKEN_SELECT_SENTINEL", "TOKEN_OPTION_SENTINEL", "PRIVATE_SELECT_SENTINEL", "PRIVATE_OPTION_SENTINEL", "ACCOUNT_SELECT_SENTINEL", "ACCOUNT_OPTION_SENTINEL", "PRIVATE_SEARCH_SENTINEL", "PRIVATE_HIDDEN_SENTINEL"];
+    fixture(`<title>${sentinels.join(" ")}</title>`, `<article><p>Public facts ${sentinels.join(" ")}.</p><form><input type="search" data-private value="PRIVATE_SEARCH_SENTINEL"><input type="hidden" name="token" value="PRIVATE_HIDDEN_SENTINEL"><input type="password" value="PASSWORD_CONTROL_SENTINEL"><input name="csrf-token" value="CSRF_CONTROL_SENTINEL"><input type="checkbox" name="auth" value="AUTH_CONTROL_SENTINEL"><select name="token"><option value="TOKEN_SELECT_SENTINEL">TOKEN_OPTION_SENTINEL</option></select><select data-private><option value="PRIVATE_SELECT_SENTINEL">PRIVATE_OPTION_SENTINEL</option></select><div class="account"><select name="countries"><option value="ACCOUNT_SELECT_SENTINEL">ACCOUNT_OPTION_SENTINEL</option></select></div></form></article>`);
     const page = extractPage({ tab_id: 1, requested_url: "https://example.org/private/TOKEN_SELECT_SENTINEL" });
     expect(page.provenance.requested_url).toBeNull();
     expect(page.coverage.requested_url.reasons).toContain("excluded_sensitive_url");

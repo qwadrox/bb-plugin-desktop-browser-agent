@@ -231,9 +231,10 @@ resources or changing the DOM. It does not expose arbitrary JavaScript, raw
 HTML, scripts, cookies or browser storage. Forms, editable fields, account
 controls and navigation UI are excluded from body text. Privacy filtering is
 conservative and cannot establish whether an arbitrary page is public.
-Public checkbox/radio defaults and select options are excluded from the capture
-without becoming global redaction terms. Explicit private or authentication
-markers still make their values sensitive.
+Ordinary input values and select options are excluded from the capture without
+becoming global redaction terms. The `search` or `hidden` input type alone does
+not establish secrecy. Explicit private or authentication markers still make
+their values sensitive.
 
 The result contains:
 
