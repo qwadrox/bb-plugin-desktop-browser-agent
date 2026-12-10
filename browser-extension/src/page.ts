@@ -752,7 +752,7 @@ export function moveCursor(move: CursorMove): Promise<void> {
           { duration: 500, easing: "ease-out" },
         );
       }
-      current.timer = setTimeout(() => {
+      current.timer = window.setTimeout(() => {
         pointer.style.opacity = "0";
       }, IDLE_MS);
     },
@@ -765,4 +765,272 @@ export function hideCursor(hidden: boolean): void {
   for (const host of Array.from(document.querySelectorAll("agent-bridge-cursor"))) {
     (host as HTMLElement).style.setProperty("visibility", hidden ? "hidden" : "visible", "important");
   }
+}
+
+/** Fixed, read-only public facts from the top document; serialized into the isolated world. */
+export function extractPage(options: { tab_id: number; requested_url?: string }): import("./shared.js").ExtractedPage {
+  type Result = import("./shared.js").ExtractedPage;
+  const limits = { payload_chars: 60_000, text_chars: 40_000, value_chars: 2_000, url_chars: 4_000, head_nodes: 500, body_nodes: 20_000, headings: 200, images: 100, social: 100, hreflang: 100 };
+  const result: Result = {
+    source: "dom", capture_time: new Date().toISOString(),
+    provenance: { requested_url: null, requested_url_source: options.requested_url === undefined ? "not_supplied" : "caller", document_url: null, final_url: null, final_url_source: "document.location", tab_id: options.tab_id, frame: "top", ready_state: document.readyState },
+    features: { title: null, description: null, canonical: null, lang: null, keywords: null, headings: [], visible_text: "" },
+    seo: { robots: null, hreflang: [] }, social: [], images: [],
+    scope: { head: "top_document", body: "none", frames: "excluded", shadow_roots: "excluded" }, coverage: {}, status: "partial", limits, truncated: false,
+    redactions: { count: 0, reasons: [] }, errors: [],
+  };
+  const reasons = new Map<string, Set<string>>();
+  const fields = ["title", "description", "canonical", "lang", "keywords", "headings", "visible_text", "robots", "hreflang", "social", "images", "requested_url", "document_url", "final_url"];
+  const mark = (field: string, reason: string): void => {
+    const entries = reasons.get(field) ?? new Set<string>(); entries.add(reason); reasons.set(field, entries);
+  };
+  const redact = (reason: string): void => {
+    result.redactions.count++;
+    if (!result.redactions.reasons.includes(reason)) result.redactions.reasons.push(reason);
+  };
+  const secrets = new Set<string>();
+  const remember = (value: string | null): void => {
+    if (value && (value.length > limits.url_chars || secrets.size >= 500)) privacyComplete = false;
+    else if (value) secrets.add(value);
+  };
+  const sensitiveName = /(?:auth|token|secret|password|passwd|credential|session|csrf|xsrf|api.?key|signature|signed|jwt|oauth|nonce|code|email)/i;
+  const inspectUrl = (raw: string | null): void => {
+    if (!raw) return;
+    try {
+      const url = new URL(raw, document.baseURI);
+      remember(url.username); remember(url.password);
+      try { remember(decodeURIComponent(url.username)); remember(decodeURIComponent(url.password)); } catch { /* Preserve encoded credentials when decoding fails. */ }
+      url.searchParams.forEach((value, key) => { if (sensitiveName.test(key)) remember(value); });
+      if (url.hash) {
+        const fragment = url.hash.slice(1);
+        remember(fragment);
+        try { remember(decodeURIComponent(fragment)); } catch { /* The raw fragment is still excluded. */ }
+        new URLSearchParams(fragment.replace(/^.*\?/, "")).forEach((value, key) => { if (sensitiveName.test(key)) remember(value); });
+        if (sensitiveName.test(fragment)) remember(fragment);
+      }
+    } catch { /* Invalid references are excluded when emitted. */ }
+  };
+  const inspectTextUrls = (raw: string | null): void => {
+    if (!raw) return;
+    if (raw.length > limits.text_chars) { privacyComplete = false; return; }
+    for (const match of raw.matchAll(/https?:\/\/[^\s<>"']+/gi)) inspectUrl(match[0]);
+  };
+  const tagName = (element: Element): string => element.tagName.toUpperCase();
+  const excludedSubtree = (element: Element): boolean => /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|SVG|CANVAS)$/.test(tagName(element));
+  const privateElement = (element: Element): boolean => {
+    const identity = [element.id, element.getAttribute("class"), element.getAttribute("aria-label"), element.getAttribute("data-testid")].join(" ");
+    return /(?:^|[\s_-])(?:account|profile|user-menu|user-info|personal|private|auth|login|signin|sign-in|logout|signout|dashboard)(?:$|[\s_-])/i.test(identity);
+  };
+  const sensitiveElement = (element: Element): boolean =>
+    /^(FORM|INPUT|TEXTAREA|SELECT|OPTION)$/.test(tagName(element)) || element.hasAttribute("contenteditable") || element.hasAttribute("data-private") || privateElement(element) ||
+    /^(?:textbox|combobox|searchbox|listbox)$/.test(element.getAttribute("role") ?? "");
+  const forbidden = (element: Element): boolean =>
+    /^(FORM|INPUT|TEXTAREA|SELECT|OPTION|BUTTON|NAV|HEADER|FOOTER|ASIDE|DIALOG)$/.test(tagName(element)) ||
+    element.hasAttribute("contenteditable") || element.hasAttribute("data-private") || privateElement(element) ||
+    /^(?:navigation|dialog|menu|menubar|button|textbox|combobox|searchbox|listbox|checkbox|radio|switch)$/.test(element.getAttribute("role") ?? "");
+  const hidden = (element: Element): boolean => {
+    if (element.hasAttribute("hidden") || element.getAttribute("aria-hidden") === "true") return true;
+    const style = getComputedStyle(element);
+    return style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse";
+  };
+  let privacyComplete = true;
+  // Scan first so a secret repeated before its form, account region or URL is still removed.
+  const scan = (root: Element | null, cap: number): void => {
+    if (!root) return;
+    const stack: Array<{ node: Node; private: boolean }> = [{ node: root, private: false }];
+    let visited = 0;
+    while (stack.length > 0) {
+      if (++visited > cap) { privacyComplete = false; break; }
+      const { node, private: inherited } = stack.pop()!;
+      let isPrivate = inherited;
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        const element = node as Element;
+        isPrivate ||= sensitiveElement(element);
+        if (excludedSubtree(element)) continue;
+        if (tagName(element) === "META" && sensitiveName.test(element.getAttribute("name") ?? element.getAttribute("property") ?? "")) remember(element.getAttribute("content"));
+        if (tagName(element) === "INPUT" || tagName(element) === "TEXTAREA" || tagName(element) === "SELECT") remember((element as HTMLInputElement).value);
+        for (const attr of ["href", "src", "content", "action"]) inspectUrl(element.getAttribute(attr));
+        for (const attr of ["content", "alt", "lang", "hreflang"]) inspectTextUrls(element.getAttribute(attr));
+        if (tagName(element) === "IMG") {
+          inspectUrl((element as HTMLImageElement).currentSrc);
+          const srcset = element.getAttribute("srcset") ?? "";
+          if (srcset.length > limits.url_chars) privacyComplete = false;
+          else for (const candidate of srcset.split(",")) inspectUrl(candidate.trim().split(/\s+/)[0] ?? null);
+        }
+      } else if (node.nodeType === Node.TEXT_NODE) {
+        inspectTextUrls(node.textContent);
+        if (isPrivate) remember(node.textContent?.trim() ?? null);
+      }
+      for (let child = node.lastChild; child; child = child.previousSibling) {
+        if (stack.length + visited >= cap) { privacyComplete = false; return; }
+        stack.push({ node: child, private: isPrivate });
+      }
+    }
+  };
+  inspectUrl(options.requested_url ?? null); inspectUrl(document.URL); inspectUrl(location.href);
+  scan(document.head, limits.head_nodes); scan(document.body, limits.body_nodes);
+  const clean = (raw: string, field: string, cap = limits.value_chars): string => {
+    let value = raw;
+    for (const secret of secrets) {
+      if (value.includes(secret)) { value = value.split(secret).join("[redacted]"); redact("sensitive_value"); mark(field, "redacted"); }
+      const encoded = encodeURIComponent(secret);
+      if (encoded !== secret && value.includes(encoded)) { value = value.split(encoded).join("[redacted]"); redact("sensitive_value"); mark(field, "redacted"); }
+    }
+    // Sanitize URL-shaped references even when embedded in title, prose or alt text.
+    value = value.replace(/https?:\/\/[^\s<>"']+/gi, (url) => safeUrl(url, field) ?? "[excluded URL]");
+    if (value.length > cap) { value = value.slice(0, cap); mark(field, "value_limit"); result.truncated = true; }
+    return value.trim();
+  };
+  const safeUrl = (raw: string, field: string): string | null => {
+    if (raw.trim() === "") { mark(field, "empty_url"); return null; }
+    try {
+      const url = new URL(raw, document.baseURI);
+      if (!/^https?:$/.test(url.protocol)) { mark(field, "excluded_url_scheme"); redact("excluded_url"); return null; }
+      if (url.username || url.password) { url.username = ""; url.password = ""; redact("url_credentials"); mark(field, "redacted"); }
+      const privateKeys: string[] = [];
+      url.searchParams.forEach((_value, key) => { if (sensitiveName.test(key)) privateKeys.push(key); });
+      for (const key of privateKeys) { url.searchParams.delete(key); redact("url_parameter"); mark(field, "redacted"); }
+      if (url.hash) { url.hash = ""; redact("url_fragment"); mark(field, "redacted"); }
+      let value = url.href;
+      for (const secret of secrets) if (value.includes(secret) || value.includes(encodeURIComponent(secret))) { mark(field, "excluded_sensitive_url"); redact("excluded_url"); return null; }
+      if (value.length > limits.url_chars) { mark(field, "url_limit"); result.truncated = true; return null; }
+      return value;
+    } catch { mark(field, "invalid_url"); return null; }
+  };
+  const headFields = ["title", "description", "canonical", "lang", "keywords", "robots", "hreflang", "social"];
+  const bodyFields = ["headings", "visible_text", "images"];
+  let headComplete = true;
+  let bodyComplete = true;
+  const privatePage = /\/(?:account|profile|login|signin|sign-in|dashboard|admin)(?:\/|$)/i.test(location.pathname);
+  if (!privacyComplete || privatePage) {
+    result.errors.push(privatePage ? "private_page_excluded" : "privacy_scan_limit");
+    result.truncated = !privacyComplete;
+    for (const field of fields) mark(field, privatePage ? "private_page_excluded" : "privacy_scan_incomplete");
+    headComplete = bodyComplete = false;
+  } else {
+    result.provenance.requested_url = options.requested_url === undefined ? null : safeUrl(options.requested_url, "requested_url");
+    result.provenance.document_url = safeUrl(document.URL, "document_url");
+    result.provenance.final_url = safeUrl(location.href, "final_url");
+    result.features.title = clean(document.title, "title") || null;
+    result.features.lang = clean(document.documentElement.lang, "lang") || null;
+    const socialNames = new Set(["og:title", "og:description", "og:type", "og:url", "og:site_name", "og:locale", "og:image", "og:image:url", "og:image:secure_url", "og:image:alt", "twitter:card", "twitter:title", "twitter:description", "twitter:image", "twitter:image:alt", "article:published_time", "article:modified_time", "article:section", "article:tag"]);
+    const nodes = document.head ? document.createTreeWalker(document.head, NodeFilter.SHOW_ELEMENT) : null;
+    let count = 0;
+    for (let element = nodes?.nextNode() as Element | null; element; element = nodes!.nextNode() as Element | null) {
+      if (++count > limits.head_nodes) { headComplete = false; result.truncated = true; break; }
+      if (tagName(element) === "META") {
+        const name = (element.getAttribute("name") ?? element.getAttribute("property") ?? "").toLowerCase();
+        const raw = element.getAttribute("content") ?? "";
+        if (name === "description" || name === "keywords") result.features[name] ??= clean(raw, name) || null;
+        else if (name === "robots") result.seo.robots ??= clean(raw, name) || null;
+        else if (socialNames.has(name)) {
+          if (result.social.length >= limits.social) { mark("social", "item_limit"); result.truncated = true; continue; }
+          const content = /^(?:og:url|og:image(?::(?:url|secure_url))?|twitter:image)$/.test(name) ? safeUrl(raw, "social") : clean(raw, "social");
+          if (content) result.social.push({ name, content });
+        }
+      } else if (tagName(element) === "LINK") {
+        const rel = (element.getAttribute("rel") ?? "").toLowerCase().split(/\s+/);
+        if (rel.includes("canonical")) result.features.canonical ??= safeUrl(element.getAttribute("href") ?? "", "canonical");
+        if (rel.includes("alternate") && element.hasAttribute("hreflang")) {
+          if (result.seo.hreflang.length >= limits.hreflang) { mark("hreflang", "item_limit"); result.truncated = true; continue; }
+          const url = safeUrl(element.getAttribute("href") ?? "", "hreflang");
+          if (url) result.seo.hreflang.push({ lang: clean(element.getAttribute("hreflang") ?? "", "hreflang"), url });
+        }
+      }
+    }
+    const eligible = (element: Element): boolean => {
+      for (let ancestor: Element | null = element; ancestor; ancestor = ancestor.parentElement) if (excludedSubtree(ancestor) || forbidden(ancestor) || hidden(ancestor)) return false;
+      return true;
+    };
+    let root: Element | null = null;
+    let main: Element | null = null;
+    const candidates = document.body ? document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT) : null;
+    for (let candidate = candidates?.nextNode() as Element | null; candidate; candidate = candidates!.nextNode() as Element | null) {
+      if (!candidate.matches("article,main,[role=main]") || !eligible(candidate)) continue;
+      if (tagName(candidate) === "ARTICLE") { root = candidate; break; }
+      main ??= candidate;
+    }
+    root ??= main ?? (document.body && eligible(document.body) ? document.body : null);
+    result.scope.body = !root ? "none" : tagName(root) === "ARTICLE" ? "article" : root.matches("main,[role=main]") ? "main" : "body";
+    const text: string[] = [];
+    const headingText = new Map<Element, string[]>();
+    let chars = 0;
+    const stack: Node[] = root ? [root] : [];
+    let visited = 0;
+    while (stack.length > 0) {
+      if (++visited > limits.body_nodes) { bodyComplete = false; result.truncated = true; break; }
+      const node = stack.pop()!;
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        const element = node as Element;
+        if (element.getAttribute("aria-busy") === "true" || element.getAttribute("role") === "progressbar") for (const field of bodyFields) mark(field, "loading_indicator");
+        if (element.shadowRoot) for (const field of bodyFields) mark(field, "shadow_roots_excluded");
+        if (/^(IFRAME|FRAME)$/.test(tagName(element))) { for (const field of bodyFields) mark(field, "frames_excluded"); continue; }
+        if (sensitiveElement(element)) {
+          for (const field of bodyFields) mark(field, "private_regions_excluded");
+          continue;
+        }
+        if (excludedSubtree(element) || forbidden(element) || hidden(element)) continue;
+        if (/^H[1-6]$/.test(tagName(element))) {
+          if (headingText.size >= limits.headings) { mark("headings", "item_limit"); result.truncated = true; }
+          else headingText.set(element, []);
+        }
+        if (tagName(element) === "IMG") {
+          if (result.images.length >= limits.images) { mark("images", "item_limit"); result.truncated = true; }
+          else {
+            const image = element as HTMLImageElement;
+            const url = safeUrl(image.currentSrc || image.getAttribute("src") || "", "images");
+            if (url) result.images.push({ url, alt: clean(image.alt, "images"), source: "img" });
+          }
+        }
+      } else if (node.nodeType === Node.TEXT_NODE) {
+        const value = (node.textContent ?? "").replace(/\s+/g, " ").trim();
+        if (value) {
+          const cleanText = clean(value, "visible_text", limits.text_chars);
+          const remaining = limits.text_chars - chars;
+          if (cleanText.length > remaining) { mark("visible_text", "text_limit"); result.truncated = true; }
+          if (remaining > 0) { const part = cleanText.slice(0, remaining); text.push(part); chars += part.length + 1; }
+          const heading = node.parentElement?.closest("h1,h2,h3,h4,h5,h6");
+          if (heading && headingText.has(heading)) headingText.get(heading)!.push(clean(value, "headings"));
+        }
+      }
+      for (let child = node.lastChild; child; child = child.previousSibling) {
+        if (stack.length + visited >= limits.body_nodes) { bodyComplete = false; result.truncated = true; break; }
+        stack.push(child);
+      }
+    }
+    result.features.visible_text = text.join("\n").slice(0, limits.text_chars);
+    result.features.headings = Array.from(headingText, ([element, pieces]) => ({ level: Number(tagName(element)[1]), text: clean(pieces.join(" "), "headings") })).filter((heading) => heading.text !== "");
+    if (!result.features.visible_text || /^(?:loading[.\s…]*|please wait[.\s…]*)$/i.test(result.features.visible_text)) {
+      for (const field of bodyFields) mark(field, "empty_or_loading_body");
+    }
+  }
+  if (document.readyState !== "complete") for (const field of fields) mark(field, "document_loading");
+  if (!headComplete) for (const field of headFields) mark(field, "head_scan_incomplete");
+  if (!bodyComplete) for (const field of bodyFields) mark(field, "body_scan_incomplete");
+  if (options.requested_url === undefined) mark("requested_url", "not_supplied");
+  const values: Record<string, unknown> = { ...result.features, ...result.seo, social: result.social, images: result.images, requested_url: result.provenance.requested_url, document_url: result.provenance.document_url, final_url: result.provenance.final_url };
+  for (const field of fields) {
+    const why = Array.from(reasons.get(field) ?? []);
+    const value = values[field];
+    const present = Array.isArray(value) ? value.length > 0 : value !== null && value !== "";
+    result.coverage[field] = { status: present ? "present" : why.length > 0 ? "unknown" : "not_present", complete: why.length === 0, reasons: why };
+  }
+  // Drop complete records rather than cutting JSON or returning shortened URL references.
+  while (JSON.stringify(result).length > limits.payload_chars) {
+    result.truncated = true;
+    let field: string;
+    if (result.features.visible_text) { field = "visible_text"; result.features.visible_text = result.features.visible_text.slice(0, Math.max(0, result.features.visible_text.length - 4_000)); }
+    else if (result.images.length) { field = "images"; result.images.pop(); }
+    else if (result.social.length) { field = "social"; result.social.pop(); }
+    else if (result.seo.hreflang.length) { field = "hreflang"; result.seo.hreflang.pop(); }
+    else if (result.features.headings.length) { field = "headings"; result.features.headings.pop(); }
+    else break;
+    const entry = result.coverage[field]!;
+    entry.complete = false;
+    if (!entry.reasons.includes("payload_limit")) entry.reasons.push("payload_limit");
+    const value = field === "visible_text" ? result.features.visible_text : field === "headings" ? result.features.headings : field === "hreflang" ? result.seo.hreflang : field === "images" ? result.images : result.social;
+    if (value.length === 0) entry.status = "unknown";
+  }
+  result.status = result.errors.length ? "failed" : Object.entries(result.coverage).some(([field, entry]) => !entry.complete && !(field === "requested_url" && entry.reasons.length === 1 && entry.reasons[0] === "not_supplied")) ? "partial" : "complete";
+  return result;
 }

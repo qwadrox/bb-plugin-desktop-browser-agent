@@ -32,6 +32,16 @@ const FORM = `<!doctype html><title>Form</title>
 <a href="/second">Next page</a>
 <div style="height:3000px"></div>`;
 const SECOND = `<!doctype html><title>Second</title><p>Second page</p>`;
+const ARTICLE = `<!doctype html><html lang="en"><head><title>Public story</title>
+<meta name="description" content="A synthetic public article."><meta name="robots" content="index,follow">
+<meta name="csrf-token" content="SECRET_AUTH_SENTINEL"><meta property="og:title" content="Public story">
+<meta property="og:image" content="https://example.org/photo.jpg?token=SECRET_URL_SENTINEL">
+<link rel="canonical" href="https://example.org/story"></head><body>
+<nav class="account">Account <span>SECRET_ACCOUNT_SENTINEL</span></nav>
+<article><h1>Public story</h1><p>This public article has meaningful text for readers about a landscape and its history.</p>
+<img src="https://example.org/photo.jpg?token=SECRET_URL_SENTINEL" alt="A landscape">
+<form><input value="SECRET_FORM_SENTINEL"></form><div contenteditable="true">SECRET_EDIT_SENTINEL</div></article>
+<script>window.privateValue = "SECRET_SCRIPT_SENTINEL"</script></body></html>`;
 // A dropzone the way upload libraries build one: the file input inside it is hidden.
 const UPLOAD = `<!doctype html><title>Upload</title>
 <div id="drop" role="presentation" tabindex="0" style="border:2px dashed;padding:40px">
@@ -91,6 +101,7 @@ describe.skipIf(!enabled)("agent browser bridge end to end", () => {
   let server: Server;
   let base: string;
   let tabId: number;
+  let browserErrors = "";
 
   const call = async (method: string, params: Record<string, unknown> = {}) => {
     const reply = await callBrowser(layout, method, params, { timeoutMs: 30_000 });
@@ -112,7 +123,7 @@ describe.skipIf(!enabled)("agent browser bridge end to end", () => {
 
     server = createServer((request, response) => {
       response.setHeader("content-type", "text/html");
-      const pages: Record<string, string> = { "/second": SECOND, "/upload": UPLOAD, "/features": FEATURES };
+      const pages: Record<string, string> = { "/second": SECOND, "/upload": UPLOAD, "/features": FEATURES, "/article": ARTICLE };
       response.end(pages[request.url ?? ""] ?? FORM);
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -135,27 +146,59 @@ describe.skipIf(!enabled)("agent browser bridge end to end", () => {
         "--window-size=1000,800",
         "about:blank",
       ],
-      { stdio: "ignore" },
+      { stdio: ["ignore", "ignore", "pipe"] },
     );
+    chromium.stderr?.on("data", (chunk: Buffer) => { browserErrors = (browserErrors + chunk.toString()).slice(-4_000); });
     const deadline = Date.now() + 30_000;
     while (Date.now() < deadline) {
+      if (chromium.exitCode !== null || chromium.signalCode !== null) break;
       if ((await bridgeState(layout, process.execPath)).connections.length > 0) return;
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
-    throw new Error("The extension did not connect to the bridge.");
+    throw new Error(`The extension did not connect to the bridge (exit ${chromium.exitCode}, signal ${chromium.signalCode}). ${browserErrors}`);
   }, 60_000);
 
   afterAll(async () => {
-    chromium?.kill();
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    server?.close();
-    if (work !== undefined) rmSync(work, { recursive: true, force: true });
+    try {
+      if (chromium && chromium.exitCode === null && chromium.signalCode === null) {
+        await new Promise<void>((resolve) => {
+          const force = setTimeout(() => chromium.kill("SIGKILL"), 5_000);
+          chromium.once("exit", () => { clearTimeout(force); resolve(); });
+          chromium.kill();
+        });
+      }
+    } finally {
+      server?.close();
+      if (work !== undefined) rmSync(work, { recursive: true, force: true });
+    }
   });
 
   it("reports the browser and its settings", async () => {
     const status = await call("status");
     expect(status.paused).toBe(false);
     expect(status.cursor).toBe(true);
+  });
+
+  it("extracts fixed public DOM facts through the extension without changing the page", async () => {
+    const opened = await call("open", { url: `${base}/article` });
+    const articleTab = opened.tab_id as number;
+    try {
+      const facts = await call("extract_page", { tab_id: articleTab, requested_url: `${base}/article?token=SECRET_REQUEST_SENTINEL` });
+      const features = facts.features as { title: string; description: string; canonical: string; lang: string; headings: unknown[]; visible_text: string };
+      expect(features).toMatchObject({ title: "Public story", description: "A synthetic public article.", canonical: "https://example.org/story", lang: "en", headings: [{ level: 1, text: "Public story" }] });
+      expect(features.visible_text).toContain("meaningful text for readers");
+      expect(facts.social).toEqual(expect.arrayContaining([{ name: "og:title", content: "Public story" }]));
+      expect(facts.images).toEqual([{ url: "https://example.org/photo.jpg", alt: "A landscape", source: "img" }]);
+      expect(JSON.stringify(facts)).not.toContain("SECRET_");
+      expect(JSON.stringify(facts).length).toBeLessThanOrEqual(60_000);
+      expect(facts.coverage).toMatchObject({ keywords: { status: "not_present", complete: true } });
+      expect(facts.provenance).toMatchObject({ document_url: `${base}/article`, final_url: `${base}/article`, tab_id: articleTab, frame: "top" });
+      // A normal read still sees the excluded editable content: extraction did not remove it.
+      const outline = await call("read", { tab_id: articleTab });
+      expect(outline.text).toContain("SECRET_EDIT_SENTINEL");
+    } finally {
+      await call("close", { tab_id: articleTab });
+    }
   });
 
   it("opens a tab in the agent group and reads it", async () => {

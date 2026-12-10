@@ -37,6 +37,7 @@ export interface BridgeParams {
   open: { url: string };
   /** `scope` is "main", "dialog" or a ref; `wait_for` waits up to 10 s for text to appear first. */
   read: { tab_id: number; query?: string; offset?: number; max_chars?: number; scope?: string; wait_for?: string };
+  extract_page: { tab_id: number; requested_url?: string };
   click: { tab_id: number; ref: string; wait_for?: string };
   hover: { tab_id: number; ref: string; wait_for?: string };
   type: { tab_id: number; ref: string; text: string; replace?: boolean; submit?: boolean; wait_for?: string };
@@ -97,6 +98,41 @@ export interface ActionResult {
 
 /** Every method the extension answers. */
 export type BridgeMethod = keyof BridgeParams;
+
+/** Fixed public DOM facts. Null values require consulting the matching coverage entry. */
+export interface ExtractedPage {
+  source: "dom";
+  capture_time: string;
+  provenance: {
+    requested_url: string | null;
+    requested_url_source: "caller" | "not_supplied";
+    document_url: string | null;
+    final_url: string | null;
+    final_url_source: "document.location";
+    tab_id: number;
+    frame: "top";
+    ready_state: DocumentReadyState;
+  };
+  features: {
+    title: string | null;
+    description: string | null;
+    canonical: string | null;
+    lang: string | null;
+    keywords: string | null;
+    headings: Array<{ level: number; text: string }>;
+    visible_text: string;
+  };
+  seo: { robots: string | null; hreflang: Array<{ lang: string; url: string }> };
+  social: Array<{ name: string; content: string }>;
+  images: Array<{ url: string; alt: string; source: "img" }>;
+  scope: { head: "top_document"; body: "article" | "main" | "body" | "none"; frames: "excluded"; shadow_roots: "excluded" };
+  coverage: Record<string, { status: "present" | "not_present" | "unknown"; complete: boolean; reasons: string[] }>;
+  status: "complete" | "partial" | "failed";
+  limits: { payload_chars: number; text_chars: number; value_chars: number; url_chars: number; head_nodes: number; body_nodes: number; headings: number; images: number; social: number; hreflang: number };
+  truncated: boolean;
+  redactions: { count: number; reasons: string[] };
+  errors: string[];
+}
 
 /** The methods the browser_* agent tools call. `status` is for checks outside the agent tools. */
 export type BridgeToolMethod = Exclude<BridgeMethod, "status">;
