@@ -1,4 +1,5 @@
 import {
+  extractPage,
   domClick,
   fileInputFor,
   fileInputState,
@@ -30,6 +31,7 @@ import {
   type BridgeErrorCode,
   type BridgeRequest,
   type BridgeStatus,
+  type ExtractedPage,
   type PageDialog,
   type PopupRequest,
   type StoredSettings,
@@ -908,6 +910,14 @@ async function dispatch({ method, params }: BridgeRequest): Promise<unknown> {
       await groupAgentTab(tab.id).catch(() => undefined);
       await waitForLoad(tab.id);
       return tabSummary(await chrome.tabs.get(tab.id));
+    }
+    case "extract_page": {
+      const tabId = await allowedTab(params.tab_id, method);
+      const requested = params.requested_url;
+      if (requested !== undefined && (typeof requested !== "string" || requested.length > 4_000)) {
+        throw new BridgeError("invalid_arguments", "requested_url must be a URL of at most 4000 characters.");
+      }
+      return evaluate<ExtractedPage>(tabId, extractPage, { tab_id: tabId, ...(requested !== undefined ? { requested_url: requested } : {}) });
     }
     case "read": {
       const tabId = await allowedTab(params.tab_id, method);

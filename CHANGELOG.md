@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Added `browser_extract_page` for fixed, read-only public DOM facts as JSON:
+  SEO and social metadata, ordered headings, article text and image references.
+  Results include provenance, per-field coverage, privacy redactions and explicit
+  limits. Forms and account controls are excluded; loading, empty and truncated
+  captures report incomplete coverage.
+- Public input values and select options no longer cause matching page URLs
+  or article text to be redacted. Explicitly private and authentication fields
+  remain filtered.
+
 ## 0.5.9 - 2026-12-07
 
 - **Tested with Cua Driver 0.73.3.** Installs and updates now target 0.73.3.

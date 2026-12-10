@@ -761,6 +761,16 @@ describe("browser extension", () => {
     expect(hostCalls.filter((call) => call.method === "browserCall").every((call) => call.hostId === "host_9")).toBe(true);
   });
 
+  it("forwards fixed extraction as JSON without calling native tools", async () => {
+    const facts = { source: "dom", features: { title: "Public article", visible_text: "Article text" }, coverage: {}, status: "partial" };
+    const { harness, hostCalls } = await load({ browserReplies: [{ ok: true, browser: "Chrome", result: facts }] });
+    await harness.behavior.runCli(["browser", "on"]);
+    const result = structured(await harness.behavior.callAgentTool("browser_extract_page", { tab_id: 7, requested_url: "https://example.org/article", browser: "Chrome" }));
+    expect(JSON.parse(text(result))).toEqual(facts);
+    expect(browserCalls(hostCalls)).toEqual([{ method: "extract_page", params: { tab_id: 7, requested_url: "https://example.org/article" }, browser: "Chrome" }]);
+    expect(hostCalls.every((call) => call.method !== "callTool")).toBe(true);
+  });
+
   it("sends the user to settings when the extension is not set up, and passes refusals through", async () => {
     const { harness } = await load({
       browserReplies: [

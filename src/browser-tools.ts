@@ -32,6 +32,18 @@ const waitFor = z
 // Each `satisfies` checks the schema against the params the extension takes for its method.
 export const BROWSER_TOOLS: readonly BrowserTool[] = [
   {
+    name: "browser_extract_page",
+    method: "extract_page",
+    description:
+      "Extract fixed public DOM facts as JSON: SEO/social metadata, ordered headings, article/main/body text and image references, with provenance, field coverage, privacy redactions and finite limits. Read-only, top document only, up to 60000 JSON characters. Use only on authorized public pages; private/account content is excluded. No scripts, raw HTML, form values, navigation or fetching. requested_url records caller provenance only, not a verified redirect chain. Check coverage before treating missing fields as absent.",
+    parameters: z.object({
+      tab_id: tabId,
+      requested_url: z.string().url().max(4_000).optional().describe("Original public URL supplied by the caller; optional provenance, sanitized in the result"),
+      browser,
+    }) satisfies z.ZodType<BridgeParams["extract_page"]>,
+    labels: { pending: "Extracting public page facts", completed: "Extracted public page facts" },
+  },
+  {
     name: "browser_tabs",
     method: "tabs",
     description:
@@ -252,6 +264,8 @@ function tabLine(tab: TabInfo): string {
 /** The agent reads results as text: what was done, what it changed, and what to do about a dialog or a new tab. */
 export function formatResult(tool: BrowserTool, result: Record<string, unknown>): string {
   switch (tool.method) {
+    case "extract_page":
+      return JSON.stringify(result);
     case "read": {
       const lines: string[] = [];
       const waited = result.wait_for as ActionResult["wait_for"];

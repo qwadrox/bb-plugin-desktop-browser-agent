@@ -11,6 +11,13 @@ function tool(name: string): BrowserTool {
 const page = { url: "https://shop.example.com/cart", title: "Cart" };
 
 describe("browser action results", () => {
+  it("returns extraction as intact machine-readable JSON", () => {
+    const result = { features: { title: "A public article", canonical: `https://example.org/${"a".repeat(200)}` }, coverage: {}, status: "partial" };
+    const extraction = tool("browser_extract_page");
+    expect(extraction.parameters.parse({ tab_id: 7, requested_url: "https://example.org/story" })).toEqual({ tab_id: 7, requested_url: "https://example.org/story" });
+    expect(JSON.parse(formatResult(extraction, result))).toEqual(result);
+    expect(extraction.parameters.safeParse({ tab_id: 7, requested_url: "not a URL" }).success).toBe(false);
+  });
   it("names the target, lists the changes, and ends with the page", () => {
     expect(
       formatResult(tool("browser_click"), {

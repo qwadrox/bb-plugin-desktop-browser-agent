@@ -137,6 +137,13 @@ window, pid or foreground attach.
   `scope: "main"` or `"dialog"` or a ref reads one region, and the offset it
   names gives more. Same-site frames are included; another site's frame is a
   placeholder line (use a screenshot or the window tools for it).
+- `browser_extract_page {tab_id, requested_url?}` returns fixed public DOM facts
+  as JSON: SEO/social metadata, headings, article/main/body text and image
+  references. Use it only on authorized public pages. It excludes forms,
+  editable/account controls, frames and shadow roots; privacy filtering cannot
+  establish whether an arbitrary page is public. Check each field's `coverage`
+  and the reported limits: loading, empty or truncated captures are incomplete.
+  `requested_url` records caller provenance, not a verified redirect chain.
 - **Refs are stable.** A ref keeps naming its element while the element is
   on the page and unchanged, across reads and actions; a new or changed
   element gets a new number, so an old ref never hits the wrong element.

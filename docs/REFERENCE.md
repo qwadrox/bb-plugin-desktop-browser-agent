@@ -180,7 +180,8 @@ it out, and in a tab that is not in front it moves without animating. Untick
 **Show the agent's cursor** in the extension's popup to turn it off.
 
 Tools: `browser_tabs`, `browser_open`, `browser_read` (a text outline with
-`[eN]` refs), `browser_click`, `browser_hover`, `browser_type`,
+`[eN]` refs), `browser_extract_page` (structured public DOM facts),
+`browser_click`, `browser_hover`, `browser_type`,
 `browser_select`, `browser_fill`, `browser_key`, `browser_scroll`,
 `browser_navigate`, `browser_dialog`, `browser_screenshot`, `browser_close`,
 `browser_upload`. They obey routing like the `cua_*` tools, and with **Ask
@@ -220,6 +221,76 @@ How agents see a page:
   lays it out. With `ref` it shows only that element, a little padded, at
   the screen's full resolution. Either is at most 1568 pixels on its longer
   edge, and the JPEG is encoded once.
+
+### Structured public page facts
+
+`browser_extract_page {tab_id, requested_url?, browser?}` calls the fixed
+`extract_page` method and returns machine-readable JSON. Use it only on
+authorized public pages. It reads the top document without navigating, fetching
+resources or changing the DOM. It does not expose arbitrary JavaScript, raw
+HTML, scripts, cookies or browser storage. Forms, editable fields, account
+controls and navigation UI are excluded from body text. Privacy filtering is
+conservative and cannot establish whether an arbitrary page is public.
+Ordinary input values and select options are excluded from the capture without
+becoming global redaction terms. The `search` or `hidden` input type alone does
+not establish secrecy. Explicit private or authentication markers still make
+their values sensitive.
+
+The result contains:
+
+- `features`: `title`, `description`, `canonical`, `lang`, `keywords`, ordered
+  `headings` (`level`, `text`) and `visible_text` from the selected article,
+  main region or body. These are captured facts; keyword counts, topics and
+  summaries are left to the consumer.
+- `seo`: `robots` and `hreflang` (`lang`, `url`); `social`: allowlisted
+  metadata (`name`, `content`); `images`: image URL and alt text with
+  `source: "img"`. Images are references only, never binary downloads.
+- `capture_time`, `source: "dom"`, and `provenance`: sanitized caller-supplied
+  `requested_url`, document/final URLs, their source, tab ID, top-frame scope
+  and document ready state. The final URL comes from `document.location`;
+  these fields do not establish a redirect chain.
+- `scope`, per-field `coverage`, overall `status`, `limits`, `truncated`,
+  `redactions` and `errors`. Frames and shadow roots are excluded. URL
+  credentials and sensitive authentication parameters are removed and
+  redactions are reported without exposing their values. An over-limit URL
+  is excluded rather than returned as a broken, shortened URL.
+
+The social allowlist is fixed:
+
+| Group | Exact names |
+| --- | --- |
+| Open Graph | `og:title`, `og:description`, `og:type`, `og:url`, `og:site_name`, `og:locale`, `og:image`, `og:image:url`, `og:image:secure_url`, `og:image:alt` |
+| Twitter | `twitter:card`, `twitter:title`, `twitter:description`, `twitter:image`, `twitter:image:alt` |
+| Article | `article:published_time`, `article:modified_time`, `article:section`, `article:tag` |
+
+Each coverage entry has `status: "present" | "not_present" | "unknown"`,
+`complete` and `reasons`. `not_present` requires a complete check of that
+field's declared scope on a fully loaded document. A null value or empty
+array alone does not prove absence. Loading, empty content, excluded areas,
+failures and truncation retain incomplete or unknown coverage. If the bounded
+privacy scan cannot finish, extraction fails closed. Consumers must inspect
+coverage before using a capture as complete evidence.
+The privacy scan also stops at 500 sensitive values, a sensitive value over
+4,000 characters, an image `srcset` over 4,000 characters, or an individual
+text or metadata value over 40,000 characters.
+
+| Limit | Maximum |
+| --- | ---: |
+| Serialized JSON payload | 60,000 characters |
+| `visible_text` | 40,000 characters |
+| Individual text value | 2,000 characters |
+| Individual URL | 4,000 characters |
+| Head nodes / body nodes | 500 / 20,000 |
+| Headings | 200 |
+| Images / social entries / hreflang entries | 100 each |
+
+The new method requires an extension build that implements it. For a local
+build, run `pnpm --dir browser-extension run build`, then load `browser-extension/dist` with
+**Load unpacked** or reload that unpacked extension. Disable the Web Store
+copy while testing the local build. A successful build does not establish
+that the browser has activated it.
+
+### File uploads
 
 `browser_upload` attaches files from this machine to a page's file input, as
 choosing them in the file picker would, in any of these browsers and in
