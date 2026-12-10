@@ -821,6 +821,9 @@ export function extractPage(options: { tab_id: number; requested_url?: string })
     const identity = [element.id, element.getAttribute("class"), element.getAttribute("aria-label"), element.getAttribute("data-testid")].join(" ");
     return /(?:^|[\s_-])(?:account|profile|user-menu|user-info|personal|private|auth|login|signin|sign-in|logout|signout|dashboard)(?:$|[\s_-])/i.test(identity);
   };
+  const secretRegion = (element: Element): boolean =>
+    tagName(element) === "TEXTAREA" || element.hasAttribute("contenteditable") || element.hasAttribute("data-private") || privateElement(element) ||
+    /(?:^|[\s_.:-])(?:auth|authentication|authorization|token|secret|password|passwd|credential|credentials|session|csrf|xsrf|api[ _-]?key|signature|signed|jwt|oauth|nonce)(?:$|[\s_.:-])/i.test([element.getAttribute("name"), element.id, element.getAttribute("type"), element.getAttribute("autocomplete")].join(" ").replace(/([a-z0-9])([A-Z])/g, "$1 $2"));
   const sensitiveElement = (element: Element): boolean =>
     /^(FORM|INPUT|TEXTAREA|SELECT|OPTION)$/.test(tagName(element)) || element.hasAttribute("contenteditable") || element.hasAttribute("data-private") || privateElement(element) ||
     /^(?:textbox|combobox|searchbox|listbox)$/.test(element.getAttribute("role") ?? "");
@@ -845,10 +848,12 @@ export function extractPage(options: { tab_id: number; requested_url?: string })
       let isPrivate = inherited;
       if (node.nodeType === Node.ELEMENT_NODE) {
         const element = node as Element;
-        isPrivate ||= sensitiveElement(element);
+        isPrivate ||= secretRegion(element);
         if (excludedSubtree(element)) continue;
         if (tagName(element) === "META" && sensitiveName.test(element.getAttribute("name") ?? element.getAttribute("property") ?? "")) remember(element.getAttribute("content"));
-        if (tagName(element) === "INPUT" || tagName(element) === "TEXTAREA" || tagName(element) === "SELECT") remember((element as HTMLInputElement).value);
+        const controlTag = tagName(element);
+        const inputType = (element.getAttribute("type") ?? "text").toLowerCase();
+        if ((controlTag === "INPUT" && (isPrivate || (inputType !== "checkbox" && inputType !== "radio"))) || controlTag === "TEXTAREA" || (isPrivate && (controlTag === "SELECT" || controlTag === "OPTION"))) remember((element as HTMLInputElement).value);
         for (const attr of ["href", "src", "content", "action"]) inspectUrl(element.getAttribute(attr));
         for (const attr of ["content", "alt", "lang", "hreflang"]) inspectTextUrls(element.getAttribute(attr));
         if (tagName(element) === "IMG") {

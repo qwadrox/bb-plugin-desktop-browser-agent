@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+// @vitest-environment-options { "url": "https://example.org/" }
 import { afterEach, describe, expect, it } from "vitest";
 import { extractPage } from "./browser-extension/src/page.js";
 
@@ -37,6 +38,42 @@ describe("fixed public DOM extraction", () => {
     expect(page.social).toContainEqual({ name: "og:image", content: "https://example.org/cover" });
     expect(page.coverage.title.complete).toBe(false);
     expect(page.status).toBe("partial");
+  });
+
+  it("preserves public URLs and International text with ordinary checkbox and radio defaults", () => {
+    fixture("<title>International information</title>", `<article><h1>International information</h1><p>International public travel facts.</p><form><label>CONTROL_LABEL_SENTINEL<input type="checkbox" name="boarding"></label><input type="radio" name="seat"></form></article>`);
+    window.history.replaceState(null, "", "/information");
+    const page = extractPage({ tab_id: 1, requested_url: "https://example.org/information" });
+    expect(page.provenance).toMatchObject({ requested_url: "https://example.org/information", document_url: "https://example.org/information", final_url: "https://example.org/information" });
+    expect(page.features.title).toBe("International information");
+    expect(page.features.visible_text).toBe("International information\nInternational public travel facts.");
+    expect(JSON.stringify(page)).not.toContain("CONTROL_LABEL_SENTINEL");
+    expect(page.redactions.count).toBe(0);
+  });
+
+  it("preserves a public country URL without learning public select values or option text", () => {
+    for (const [value, label] of [["PublicCountry", "COUNTRY_OPTION_SENTINEL"], ["SELECT_VALUE_SENTINEL", "PublicCountry"]]) {
+      fixture("<title>International country guide</title>", `<article><p>International public facts.</p><form><label>FILTER_LABEL_SENTINEL<select name="country-code"><option value="${value}" selected>${label}</option><option value="OtherCountry">OTHER_OPTION_SENTINEL</option></select></label></form></article>`);
+      window.history.replaceState(null, "", "/country/PublicCountry");
+      const page = extractPage({ tab_id: 1, requested_url: "https://example.org/country/PublicCountry" });
+      expect(page.provenance).toMatchObject({ requested_url: "https://example.org/country/PublicCountry", document_url: "https://example.org/country/PublicCountry", final_url: "https://example.org/country/PublicCountry" });
+      expect(page.features.title).toBe("International country guide");
+      expect(page.features.visible_text).toBe("International public facts.");
+      for (const marker of ["FILTER_LABEL_SENTINEL", "COUNTRY_OPTION_SENTINEL", "OTHER_OPTION_SENTINEL", "SELECT_VALUE_SENTINEL"]) expect(JSON.stringify(page)).not.toContain(marker);
+      expect(page.redactions.count).toBe(0);
+    }
+  });
+
+  it("still learns explicit auth, password and token controls including private selects", () => {
+    const sentinels = ["PASSWORD_CONTROL_SENTINEL", "CSRF_CONTROL_SENTINEL", "AUTH_CONTROL_SENTINEL", "TOKEN_SELECT_SENTINEL", "TOKEN_OPTION_SENTINEL", "PRIVATE_SELECT_SENTINEL", "PRIVATE_OPTION_SENTINEL", "ACCOUNT_SELECT_SENTINEL", "ACCOUNT_OPTION_SENTINEL"];
+    fixture(`<title>${sentinels.join(" ")}</title>`, `<article><p>Public facts ${sentinels.join(" ")}.</p><form><input type="password" value="PASSWORD_CONTROL_SENTINEL"><input name="csrf-token" value="CSRF_CONTROL_SENTINEL"><input type="checkbox" name="auth" value="AUTH_CONTROL_SENTINEL"><select name="token"><option value="TOKEN_SELECT_SENTINEL">TOKEN_OPTION_SENTINEL</option></select><select data-private><option value="PRIVATE_SELECT_SENTINEL">PRIVATE_OPTION_SENTINEL</option></select><div class="account"><select name="countries"><option value="ACCOUNT_SELECT_SENTINEL">ACCOUNT_OPTION_SENTINEL</option></select></div></form></article>`);
+    const page = extractPage({ tab_id: 1, requested_url: "https://example.org/private/TOKEN_SELECT_SENTINEL" });
+    expect(page.provenance.requested_url).toBeNull();
+    expect(page.coverage.requested_url.reasons).toContain("excluded_sensitive_url");
+    for (const sentinel of sentinels) expect(JSON.stringify(page)).not.toContain(sentinel);
+    expect(page.features.visible_text).toContain("Public facts");
+    expect(page.redactions.count).toBeGreaterThan(0);
+    expect(page.coverage.title.reasons).toContain("redacted");
   });
 
   it("redacts repeated secrets discovered in prose and collected text metadata", () => {

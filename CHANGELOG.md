@@ -7,6 +7,9 @@
   Results include provenance, per-field coverage, privacy redactions and explicit
   limits. Forms and account controls are excluded; loading, empty and truncated
   captures report incomplete coverage.
+- Public checkbox defaults and select options no longer cause matching page URLs
+  or article text to be redacted. Explicitly private and authentication fields
+  remain filtered.
 
 ## 0.5.9 - 2026-12-07
 
