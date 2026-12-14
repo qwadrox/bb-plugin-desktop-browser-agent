@@ -23,7 +23,8 @@ const DEFAULT_CHROMIUM = join(
 );
 const extensionDir = fileURLToPath(new URL("./browser-extension/dist", import.meta.url));
 
-const FORM = `<!doctype html><title>Form</title>
+const FORM = `<!doctype html><title>Form</title><meta name="description" content="An expense form">
+<link rel="canonical" href="/form?session=s1#top">
 <h1>Expenses</h1>
 <label for="name">Name</label><input id="name">
 <label for="kind">Kind</label><select id="kind"><option value="a">Food</option><option value="b">Travel</option></select>
@@ -164,6 +165,12 @@ describe.skipIf(!enabled)("agent browser bridge end to end", () => {
     const page = await call("read", { tab_id: tabId });
     expect(page.text).toContain("# Expenses");
     expect(page.text).toMatch(/\[e\d+\] textbox "Name"/);
+    expect(page.meta).toBeUndefined();
+    expect((await call("read", { tab_id: tabId, meta: true })).meta).toEqual({
+      title: "Form",
+      description: "An expense form",
+      canonical: `${base}/form`,
+    });
     const tabs = await call("tabs");
     expect((tabs.tabs as Array<{ tab_id: number }>).map((tab) => tab.tab_id)).toContain(tabId);
   });

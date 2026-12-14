@@ -101,6 +101,16 @@ describe("browser action results", () => {
     );
     expect(formatResult(tool("browser_close"), { closed: 5 })).toBe("Closed tab 5.");
   });
+
+  it("puts a read's page metadata above the outline, and nothing when there is none", () => {
+    const meta = { title: "Socks", canonical: "https://shop.example.com/p/socks", tags: [["og:type", "product"]] };
+    expect(formatResult(tool("browser_read"), { text: "# Socks", nextOffset: null, meta })).toBe(
+      "Meta:\ntitle: Socks\ncanonical: https://shop.example.com/p/socks\nog:type: product\n\n# Socks",
+    );
+    // An extension build that predates `meta` sends no meta; an empty one says nothing either.
+    expect(formatResult(tool("browser_read"), { text: "# Socks", nextOffset: null })).toBe("# Socks");
+    expect(formatResult(tool("browser_read"), { text: "# Socks", nextOffset: null, meta: {} })).toBe("# Socks");
+  });
 });
 
 describe("outline changes", () => {

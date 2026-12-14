@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Page metadata in `browser_read`.** With `meta: true`, a read starts with
+  the page's title, description, canonical URL, language and Open Graph and
+  Twitter tags, from the page's head. URLs lose their fragment and query
+  parameters that look like credentials. Needs Browser Bridge for bb 0.2.2;
+  an older build reads the page without them.
+
 ## 0.5.10 - 2026-12-14
 
 - **Tested with Cua Driver 0.73.7.** Installs and updates now target 0.73.7.
