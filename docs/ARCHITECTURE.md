@@ -108,9 +108,11 @@ flowchart LR
   (`src/contract.ts`).
 - `callBrowser` in `src/browser-host.ts` lists the sockets in
   `agent-browser-bridge/s/` (under `~/Library/Application Support` on macOS,
-  `~/.local/share` on Linux), asks each one for `hello`, and picks the browser
-  named by `browser` or the only one. Several connected browsers with no name
-  is an error.
+  `~/.local/share` on Linux), asks each one for `hello`, and gives each
+  connection a selector (`Chrome@<pid>-<socket time>`), so two profiles of one
+  browser stay apart. `browser` takes a name or a selector. `tabs` lists every
+  matching connection under its selector; any other call needs exactly one
+  match, and several is an error.
 - `bridge.mjs` is `src/browser-bridge-script.ts`, written by **Install bridge**.
   The browser starts it when the extension connects, and it relays between
   that browser's native messaging port and its socket. It exits when the browser

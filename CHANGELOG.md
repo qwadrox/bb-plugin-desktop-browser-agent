@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Browser Bridge keeps profiles apart.** With the extension on in two
+  profiles of one browser (both "Chrome", say), `browser_tabs` lists each
+  profile's tabs under its own `browser` selector, and actions need that
+  selector instead of quietly going to the first profile. With several
+  browsers connected, `browser_tabs` without a `browser` lists all of them
+  instead of asking which one. With one connected, nothing changes.
 - **Page metadata in `browser_read`.** With `meta: true`, a read starts with
   the page's title, description, canonical URL, language and Open Graph and
   Twitter tags, from the page's head. URLs lose their fragment and query

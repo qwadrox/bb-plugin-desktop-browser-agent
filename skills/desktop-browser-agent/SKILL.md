@@ -131,7 +131,8 @@ window, pid or foreground attach.
   background tab in the purple **Agent** group. Use a tab the user already
   has open when the task is about that page (an open mail, a form they
   started); otherwise work in a tab you opened, and do not navigate away
-  from a page the user is using.
+  from a page the user is using. When it lists several connections, pass
+  the section's `browser=` selector on calls for its tabs.
 - `browser_read {tab_id}` returns a text outline with `[eN]` refs. Narrow it:
   `query` keeps matching lines (`query: "e12"` gives that element's line),
   `scope: "main"` or `"dialog"` or a ref reads one region, and the offset it
