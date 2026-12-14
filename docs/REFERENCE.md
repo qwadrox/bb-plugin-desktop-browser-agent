@@ -173,6 +173,15 @@ Nothing changes until you turn it on:
    into a purple **Agent** tab group. **Pause agents** in the extension's
    toolbar popup stops them until you resume.
 
+When the extension is connected in several browsers or several profiles of
+the same browser, `browser_tabs` lists each connection's tabs in its own
+section, headed by a selector such as `browser="Chrome@4321-1abc2de"`. Agents pass that selector
+as `browser` on calls for a tab in that profile; a browser name alone then
+lists tabs but refuses actions, so an agent cannot act in the wrong
+signed-in profile. A selector lasts as long as the connection: after the
+browser or the extension restarts, list tabs again. With one profile
+connected, nothing changes.
+
 While an agent clicks, types or chooses an option, a purple cursor glides to
 that spot in the tab and ripples on a click, then fades after five idle
 seconds. It never takes a click, `browser_read` and `browser_screenshot` leave

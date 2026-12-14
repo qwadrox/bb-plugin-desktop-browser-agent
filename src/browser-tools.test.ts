@@ -96,6 +96,28 @@ describe("browser action results", () => {
     ).toBe(
       "- tab 1: Mail — https://mail.example.com/ (in front)\n- tab 2: (untitled) — about:blank (shows a dialog: answer it with browser_dialog)",
     );
+    expect(
+      formatResult(tool("browser_tabs"), {
+        profiles: [
+          { browser: "Chrome@41-a1", listing: { paused: true, tabs: [{ tab_id: 1, title: "Work mail", url: "https://mail.example.com/" }] } },
+          { browser: "Chrome@42-b2", listing: { paused: false, tabs: [] } },
+          { browser: "Chrome@43-c3", error: "Timed out." },
+          "garbage",
+        ],
+      }),
+    ).toBe(
+      [
+        'browser="Chrome@41-a1"',
+        "The user paused agents in the browser extension: do not act in these tabs until they resume.",
+        "- tab 1: Work mail — https://mail.example.com/",
+        "",
+        'browser="Chrome@42-b2"',
+        "The browser has no open tabs.",
+        "",
+        'browser="Chrome@43-c3"',
+        "Could not list its tabs: Timed out.",
+      ].join("\n"),
+    );
     expect(formatResult(tool("browser_open"), { tab_id: 5, title: "Example", url: "https://example.com/" })).toBe(
       "Opened tab 5: Example — https://example.com/, in the background.",
     );

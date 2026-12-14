@@ -126,7 +126,7 @@ describe("browser bridge calls", () => {
     await brave.started;
 
     const state = await bridgeState(layout, process.execPath);
-    expect(state.connections).toEqual([{ browser: "Brave", version: "155.0", extension: "0.1.0", pid: brave.child.pid }]);
+    expect(state.connections).toEqual([{ browser: "Brave", version: "155.0", extension: "0.1.0", pid: brave.child.pid, selector: expect.stringMatching(/^Brave@/) }]);
     const reply = await callBrowser(layout, "read", { tab_id: 4 });
     expect(reply).toEqual({ ok: true, browser: "Brave", result: { method: "read", params: { tab_id: 4 } } });
   });
@@ -174,12 +174,82 @@ describe("browser bridge calls", () => {
     await Promise.all([brave.started, chrome.started]);
 
     const both = await callBrowser(layout, "tabs", {});
-    expect(both).toMatchObject({ ok: false, code: "several_browsers" });
+    expect(both).toMatchObject({ ok: true, result: { profiles: expect.arrayContaining([
+      { browser: expect.stringMatching(/^Brave@/), listing: "brave" },
+      { browser: expect.stringMatching(/^Chrome@/), listing: "chrome" },
+    ]) } });
+    expect(await callBrowser(layout, "read", { tab_id: 1 })).toMatchObject({ ok: false, code: "several_browsers" });
     expect(await callBrowser(layout, "tabs", {}, { browser: "chrome" })).toMatchObject({ ok: true, result: "chrome" });
+    // Distinct names are enough to choose by, unless the caller passed a selector.
+    const edge = await callBrowser(layout, "tabs", {}, { browser: "Edge" });
+    expect(edge).toMatchObject({ code: "no_such_browser" });
+    expect(edge.ok ? "" : edge.message).toMatch(/Connected: (Brave, Chrome|Chrome, Brave)\.$/);
+    const stale = await callBrowser(layout, "tabs", {}, { browser: "Chrome@1-abc" });
+    expect(stale.ok ? "" : stale.message).toMatch(/Connected: .*Brave@\d+-\w+/);
 
     chrome.child.stdin.end();
     await new Promise((resolve) => chrome.child.once("exit", resolve));
     expect(await callBrowser(layout, "tabs", {})).toMatchObject({ ok: true, browser: "Brave", result: "brave" });
+  });
+
+  it("lists both Chrome profiles and only acts through the selected connection", async () => {
+    const { layout } = tempLayout();
+    await installBridge(layout, process.execPath);
+    const opened: string[] = [];
+    const profile = (title: string) => fakeBrowser(layout, "Chrome", (method) => {
+      if (method === "tabs") return { tabs: [{ tab_id: 1, title }], paused: false };
+      opened.push(title);
+      return { tab_id: 2 };
+    });
+    const first = profile("First");
+    const second = profile("Second");
+    await Promise.all([first.started, second.started]);
+
+    const connections = (await bridgeState(layout, process.execPath)).connections;
+    const selector = connections.find(c => c.pid === second.child.pid)!.selector!;
+    const firstSelector = connections.find(c => c.pid === first.child.pid)!.selector!;
+    // Two connections named Chrome: the refusal names their selectors.
+    const unknown = await callBrowser(layout, "tabs", {}, { browser: "Edge" });
+    expect(unknown.ok ? "" : unknown.message).toContain(firstSelector);
+    expect(unknown.ok ? "" : unknown.message).toContain(selector);
+    // A selector lists that profile alone, in the single-connection shape.
+    expect(await callBrowser(layout, "tabs", {}, { browser: firstSelector })).toEqual({
+      ok: true,
+      browser: "Chrome",
+      result: { tabs: [{ tab_id: 1, title: "First" }], paused: false },
+    });
+    const inventory = await callBrowser(layout, "tabs", {});
+    expect(inventory).toMatchObject({ ok: true, result: { profiles: expect.arrayContaining([
+      { browser: selector, listing: { tabs: [{ tab_id: 1, title: "Second" }], paused: false } },
+      { browser: expect.not.stringMatching(selector), listing: { tabs: [{ tab_id: 1, title: "First" }], paused: false } },
+    ]) } });
+    expect(await callBrowser(layout, "open", {}, { browser: "Chrome" })).toMatchObject({ code: "several_browsers" });
+    expect(await callBrowser(layout, "open", {}, { browser: selector })).toMatchObject({ ok: true });
+    second.child.stdin.end();
+    await new Promise((resolve) => second.child.once("exit", resolve));
+    expect(await callBrowser(layout, "open", {}, { browser: selector })).toMatchObject({ code: "no_such_browser" });
+    expect(opened).toEqual(["Second"]);
+  });
+
+  it("lists the other profiles when one of them fails to list its tabs", async () => {
+    const { layout } = tempLayout();
+    await installBridge(layout, process.execPath);
+    const good = fakeBrowser(layout, "Chrome", () => ({ tabs: [], paused: false }));
+    const bad = fakeBrowser(layout, "Chrome", () => {
+      throw new Error("Listing failed.");
+    });
+    await Promise.all([good.started, bad.started]);
+
+    const reply = await callBrowser(layout, "tabs", {});
+    expect(reply).toMatchObject({ ok: true, browser: "Chrome" });
+    const profiles = (reply.ok ? reply.result : null) as { profiles: Array<Record<string, unknown>> };
+    expect(profiles.profiles).toHaveLength(2);
+    expect(profiles.profiles).toEqual(
+      expect.arrayContaining([
+        { browser: expect.stringMatching(new RegExp(`^Chrome@${good.child.pid}-`)), listing: { tabs: [], paused: false } },
+        { browser: expect.stringMatching(new RegExp(`^Chrome@${bad.child.pid}-`)), error: "Listing failed." },
+      ]),
+    );
   });
 
   it("treats a blank browser name like none given", async () => {
@@ -189,7 +259,7 @@ describe("browser bridge calls", () => {
     const chrome = fakeBrowser(layout, "Chrome", () => "chrome");
     await Promise.all([brave.started, chrome.started]);
 
-    expect(await callBrowser(layout, "tabs", {}, { browser: " " })).toMatchObject({ ok: false, code: "several_browsers" });
+    expect(await callBrowser(layout, "read", { tab_id: 1 }, { browser: " " })).toMatchObject({ ok: false, code: "several_browsers" });
   });
 
   it("says when no browser is connected", async () => {
