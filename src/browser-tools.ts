@@ -20,7 +20,9 @@ const browser = z
   .string()
   .min(1)
   .optional()
-  .describe("Browser name, or the exact connection selector from browser_tabs to keep working in the same profile");
+  .describe(
+    "Which connected browser (Brave, Chrome, Edge, Chromium) when more than one has the extension; when browser_tabs lists several profiles of one browser, the browser=... selector of the profile that holds the tab",
+  );
 const tabId = z.number().int().describe("Tab id from browser_tabs or browser_open");
 const ref = z.string().min(1).describe("Element ref such as e12 from browser_read or an earlier action's result in this tab");
 const waitFor = z
@@ -35,7 +37,7 @@ export const BROWSER_TOOLS: readonly BrowserTool[] = [
     name: "browser_tabs",
     method: "tabs",
     description:
-      "List the open tabs of the user's own browser with tab ids, titles and URLs, and whether agents are paused. Each profile is labeled with the browser selector to use for follow-up calls.",
+      "List the open tabs of the user's own browser with tab ids, titles and URLs, and whether agents are paused. When several profiles of one browser are connected, each profile's tabs come under its browser selector.",
     parameters: z.object({ browser }) satisfies z.ZodType<BridgeParams["tabs"]>,
     labels: { pending: "Listing browser tabs", completed: "Listed browser tabs" },
   },
@@ -245,6 +247,10 @@ function quote(value: unknown): string {
   return JSON.stringify(typeof value === "string" ? value : String(value));
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function tabLine(tab: TabInfo): string {
   return `tab ${tab.tab_id}: ${tab.title === "" ? "(untitled)" : tab.title} — ${tab.url}`;
 }
@@ -270,12 +276,18 @@ export function formatResult(tool: BrowserTool, result: Record<string, unknown>)
       return lines.join("\n");
     }
     case "tabs": {
+      // Several profiles of one browser: a section per connection, headed by its selector.
       if (Array.isArray(result.profiles)) {
-        return result.profiles.map(({ browser, listing }) =>
-          `browser=${JSON.stringify(browser)}\n${formatTabs(listing)}`
-        ).join("\n\n");
+        return (result.profiles as unknown[])
+          .filter(isRecord)
+          .map((profile) => {
+            const header = `browser=${quote(profile.browser)}`;
+            if (typeof profile.error === "string") return `${header}\nCould not list its tabs: ${profile.error}`;
+            return `${header}\n${formatTabs(isRecord(profile.listing) ? profile.listing : {})}`;
+          })
+          .join("\n\n");
       }
-      return typeof result.browser === "string" ? `browser=${quote(result.browser)}\n${formatTabs(result)}` : formatTabs(result);
+      return formatTabs(result);
     }
     case "open":
       return `Opened ${tabLine(result as unknown as TabInfo)}, in the background.`;

@@ -251,29 +251,38 @@ export async function callBrowser(
     ? live.filter((entry) => entry.hello.browser.toLowerCase() === wanted || entry.selector.toLowerCase() === wanted)
     : live;
   if (matches.length === 0) {
+    // Name the selectors when the caller passed one (it may be stale after a
+    // reconnect) or when a name alone cannot tell two connections apart.
+    const names = live.map((entry) => entry.hello.browser);
+    const showSelectors = wanted?.includes("@") === true || new Set(names).size < names.length;
     return fail(
       "no_such_browser",
-      `${options.browser} is not connected. Connected: ${live.map((entry) => entry.hello.browser).join(", ")}.`,
+      `${options.browser} is not connected. Connected: ${(showSelectors ? live.map((entry) => entry.selector) : names).join(", ")}.`,
     );
   }
   // Listing two profiles of the same browser is read-only. Keep the existing
   // explicit choice when the connected browsers are different products.
   if (method === "tabs" && matches.length > 1 && matches.every((entry) => entry.hello.browser === matches[0]!.hello.browser)) {
-    try {
-      const profiles = await Promise.all(matches.map(async (entry) => {
-        const reply = await request(entry.path, "tabs", params, options.timeoutMs ?? CALL_TIMEOUT_MS, options.signal);
-        if (reply.error) throw new Error(String(reply.error.message ?? "The extension refused to list tabs."));
-        return { browser: entry.selector, listing: reply.result };
-      }));
-      return { ok: true, browser: matches[0]!.hello.browser, result: { profiles } };
-    } catch (error) {
-      return fail("bridge_failed", errorMessage(error));
-    }
+    // One profile that fails to answer does not hide the others' tabs.
+    const profiles = await Promise.all(
+      matches.map(async (entry) => {
+        try {
+          const reply = await request(entry.path, "tabs", params, options.timeoutMs ?? CALL_TIMEOUT_MS, options.signal);
+          if (reply.error !== undefined) {
+            return { browser: entry.selector, error: String(reply.error.message ?? "The extension refused to list tabs.") };
+          }
+          return { browser: entry.selector, listing: reply.result };
+        } catch (error) {
+          return { browser: entry.selector, error: errorMessage(error) };
+        }
+      }),
+    );
+    return { ok: true, browser: matches[0]!.hello.browser, result: { profiles } };
   }
   if (matches.length > 1) {
     return fail(
       "several_browsers",
-      `Several connections match (${matches.map((entry) => entry.selector).join(", ")}). List tabs for the desired browser, then pass the matching connection in browser.`,
+      `Several connections match (${matches.map((entry) => entry.selector).join(", ")}). Pass one of them in browser; browser_tabs shows which tabs each holds.`,
     );
   }
   if (method === "upload") {
@@ -286,10 +295,7 @@ export async function callBrowser(
     if (reply.error !== undefined) {
       return { ok: false, code: String(reply.error.code ?? "failed"), message: String(reply.error.message ?? "The extension refused.") };
     }
-    const result = method === "tabs" && reply.result && typeof reply.result === "object"
-      ? { ...reply.result, browser: target.selector }
-      : reply.result;
-    return { ok: true, browser: target.hello.browser, result };
+    return { ok: true, browser: target.hello.browser, result: reply.result };
   } catch (error) {
     return fail("bridge_failed", errorMessage(error));
   }
