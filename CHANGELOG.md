@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.11 - 2026-12-14
+
 - **Browser Bridge keeps profiles apart.** With the extension on in two
   profiles of one browser (both "Chrome", say), `browser_tabs` lists each
   profile's tabs under its own `browser` selector, and actions need that
