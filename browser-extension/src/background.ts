@@ -929,7 +929,8 @@ async function dispatch({ method, params }: BridgeRequest): Promise<unknown> {
         await waitForLoad(tabId);
         result = await snapshot(tabId, options);
       }
-      const meta = params.meta === true ? await evaluate<PageMeta>(tabId, pageMeta) : undefined;
+      // Metadata is extra: if it cannot be read (the tab navigated, say), the read still answers.
+      const meta = params.meta === true ? await evaluate<PageMeta>(tabId, pageMeta).catch(() => undefined) : undefined;
       return { ...result, ...(waited !== undefined ? { wait_for: waited } : {}), ...(meta !== undefined ? { meta } : {}) };
     }
     case "click": {

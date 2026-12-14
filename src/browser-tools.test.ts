@@ -132,6 +132,7 @@ describe("browser action results", () => {
     // An extension build that predates `meta` sends no meta; an empty one says nothing either.
     expect(formatResult(tool("browser_read"), { text: "# Socks", nextOffset: null })).toBe("# Socks");
     expect(formatResult(tool("browser_read"), { text: "# Socks", nextOffset: null, meta: {} })).toBe("# Socks");
+    expect(formatResult(tool("browser_read"), { text: "# Socks", nextOffset: null, meta: { tags: [null, ["og:title", "Socks"]] } })).toBe("Meta:\nog:title: Socks\n\n# Socks");
   });
 });
 

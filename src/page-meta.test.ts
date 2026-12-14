@@ -31,6 +31,22 @@ describe("pageMeta", () => {
     });
   });
 
+  it("cleans pre-signed, relative and user:pass URLs but keeps harmless parameters", () => {
+    document.head.innerHTML = `
+      <link rel="canonical" href="https://user:pass@example.com/a?keyword=socks&author=me&sessionid=1">
+      <meta property="og:image" content="https://bucket.s3.amazonaws.com/s.jpg?X-Amz-Credential=c&X-Amz-Signature=s&Key-Pair-Id=k&w=1">
+      <meta property="og:image:secure_url" content="//cdn.example.com/s.jpg?token=t#f">
+      <meta property="og:url" content="/p/socks?auth=a">`;
+    expect(runInPage()).toMatchObject({
+      canonical: "https://example.com/a?keyword=socks&author=me",
+      tags: [
+        ["og:image", "https://bucket.s3.amazonaws.com/s.jpg?w=1"],
+        ["og:image:secure_url", "http://cdn.example.com/s.jpg"],
+        ["og:url", "http://localhost:3000/p/socks"],
+      ],
+    });
+  });
+
   it("leaves out what the page lacks, and caps tags and values", () => {
     document.documentElement.removeAttribute("lang");
     document.head.innerHTML = Array.from({ length: 30 }, (_, index) => `<meta property="og:n${index}" content="${"x".repeat(900)}">`).join("");

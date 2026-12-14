@@ -53,7 +53,7 @@ export const BROWSER_TOOLS: readonly BrowserTool[] = [
     name: "browser_read",
     method: "read",
     description:
-      "Read a tab as a text outline: headings, text, and interactive elements as `[eN] role \"name\"` lines whose refs the other browser_* tools take. A ref stays with its element while the element is on the page and unchanged, across reads and actions. Same-site frames are included. query keeps matching lines (a ref such as e12 gives that element's line); scope reads only the main region, the open dialog, or the part under a ref; offset continues a long outline; meta adds the page's description, canonical URL and Open Graph tags.",
+      "Read a tab as a text outline: headings, text, and interactive elements as `[eN] role \"name\"` lines whose refs the other browser_* tools take. A ref stays with its element while the element is on the page and unchanged, across reads and actions. Same-site frames are included. query keeps matching lines (a ref such as e12 gives that element's line); scope reads only the main region, the open dialog, or the part under a ref; offset continues a long outline.",
     parameters: z.object({
       tab_id: tabId,
       query: z.string().optional().describe("Only lines containing this text (case-insensitive), or a ref"),
@@ -265,7 +265,7 @@ function metaLines(value: unknown): string[] {
     ["description", meta.description],
     ["canonical", meta.canonical],
     ["lang", meta.lang],
-    ...(Array.isArray(meta.tags) ? meta.tags : []),
+    ...(Array.isArray(meta.tags) ? meta.tags.filter((tag): tag is [string, string] => Array.isArray(tag) && typeof tag[0] === "string") : []),
   ];
   const lines = pairs.filter(([, content]) => typeof content === "string" && content !== "").map(([name, content]) => `${name}: ${String(content)}`);
   return lines.length > 0 ? ["Meta:", ...lines, ""] : [];

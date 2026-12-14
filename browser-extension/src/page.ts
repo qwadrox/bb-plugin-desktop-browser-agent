@@ -781,10 +781,14 @@ export function pageMeta(): PageMeta {
       return clip(value);
     }
     url.hash = "";
+    url.username = "";
+    url.password = "";
+    // Whole words for the short names, so keyword= or author= stay.
+    const credential = /token|secret|session|passw|signature|credential|apikey|(^|[^a-z])(key|auth|sig|code)([^a-z]|$)/i;
     const names: string[] = [];
     url.searchParams.forEach((_, name) => names.push(name));
     for (const name of names) {
-      if (/token|key|secret|auth|session|passw|^sig(nature)?$|^code$/i.test(name)) url.searchParams.delete(name);
+      if (credential.test(name)) url.searchParams.delete(name);
     }
     return clip(url.href);
   };
@@ -803,7 +807,9 @@ export function pageMeta(): PageMeta {
     const name = (element.getAttribute("property") || element.getAttribute("name") || "").trim().toLowerCase();
     const content = clip(element.getAttribute("content"));
     if (!/^(og|twitter):/.test(name) || content === "") continue;
-    tags.push([name, /^https?:\/\//i.test(content) ? cleanUrl(content) : content]);
+    // URL-valued tags may be relative or protocol-relative; resolve and clean those too.
+    const isUrl = /^(https?:)?\/\//i.test(content) || /:(url|image|video|audio)(:(url|secure_url))?$/.test(name) || /^twitter:(image|player)$/.test(name);
+    tags.push([name, isUrl ? cleanUrl(content) : content]);
     if (tags.length === 20) break;
   }
   if (tags.length > 0) meta.tags = tags;
