@@ -174,7 +174,11 @@ describe("browser bridge calls", () => {
     await Promise.all([brave.started, chrome.started]);
 
     const both = await callBrowser(layout, "tabs", {});
-    expect(both).toMatchObject({ ok: false, code: "several_browsers" });
+    expect(both).toMatchObject({ ok: true, result: { profiles: expect.arrayContaining([
+      { browser: expect.stringMatching(/^Brave@/), listing: "brave" },
+      { browser: expect.stringMatching(/^Chrome@/), listing: "chrome" },
+    ]) } });
+    expect(await callBrowser(layout, "read", { tab_id: 1 })).toMatchObject({ ok: false, code: "several_browsers" });
     expect(await callBrowser(layout, "tabs", {}, { browser: "chrome" })).toMatchObject({ ok: true, result: "chrome" });
     // Distinct names are enough to choose by, unless the caller passed a selector.
     const edge = await callBrowser(layout, "tabs", {}, { browser: "Edge" });
@@ -255,7 +259,7 @@ describe("browser bridge calls", () => {
     const chrome = fakeBrowser(layout, "Chrome", () => "chrome");
     await Promise.all([brave.started, chrome.started]);
 
-    expect(await callBrowser(layout, "tabs", {}, { browser: " " })).toMatchObject({ ok: false, code: "several_browsers" });
+    expect(await callBrowser(layout, "read", { tab_id: 1 }, { browser: " " })).toMatchObject({ ok: false, code: "several_browsers" });
   });
 
   it("says when no browser is connected", async () => {

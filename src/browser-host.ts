@@ -260,9 +260,9 @@ export async function callBrowser(
       `${options.browser} is not connected. Connected: ${(showSelectors ? live.map((entry) => entry.selector) : names).join(", ")}.`,
     );
   }
-  // Listing two profiles of the same browser is read-only. Keep the existing
-  // explicit choice when the connected browsers are different products.
-  if (method === "tabs" && matches.length > 1 && matches.every((entry) => entry.hello.browser === matches[0]!.hello.browser)) {
+  // Listing tabs is read-only, so several matching connections are listed
+  // together, each under the selector that later calls pass in browser.
+  if (method === "tabs" && matches.length > 1) {
     // One profile that fails to answer does not hide the others' tabs.
     const profiles = await Promise.all(
       matches.map(async (entry) => {

@@ -21,7 +21,7 @@ const browser = z
   .min(1)
   .optional()
   .describe(
-    "Which connected browser (Brave, Chrome, Edge, Chromium) when more than one has the extension; when browser_tabs lists several profiles of one browser, the browser=... selector of the profile that holds the tab",
+    "Which connected browser (Brave, Chrome, Edge, Chromium) when more than one has the extension; or the browser=... selector browser_tabs shows above the tab, which two profiles of one browser need",
   );
 const tabId = z.number().int().describe("Tab id from browser_tabs or browser_open");
 const ref = z.string().min(1).describe("Element ref such as e12 from browser_read or an earlier action's result in this tab");
@@ -37,7 +37,7 @@ export const BROWSER_TOOLS: readonly BrowserTool[] = [
     name: "browser_tabs",
     method: "tabs",
     description:
-      "List the open tabs of the user's own browser with tab ids, titles and URLs, and whether agents are paused. When several profiles of one browser are connected, each profile's tabs come under its browser selector.",
+      "List the open tabs of the user's own browser with tab ids, titles and URLs, and whether agents are paused. With several connections (other browsers, or profiles of one browser), each one's tabs come under its browser selector.",
     parameters: z.object({ browser }) satisfies z.ZodType<BridgeParams["tabs"]>,
     labels: { pending: "Listing browser tabs", completed: "Listed browser tabs" },
   },

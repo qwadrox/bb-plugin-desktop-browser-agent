@@ -5,8 +5,9 @@
 - **Browser Bridge keeps profiles apart.** With the extension on in two
   profiles of one browser (both "Chrome", say), `browser_tabs` lists each
   profile's tabs under its own `browser` selector, and actions need that
-  selector instead of quietly going to the first profile. With one profile
-  connected, nothing changes.
+  selector instead of quietly going to the first profile. With several
+  browsers connected, `browser_tabs` without a `browser` lists all of them
+  instead of asking which one. With one connected, nothing changes.
 
 ## 0.5.10 - 2026-12-14
 
