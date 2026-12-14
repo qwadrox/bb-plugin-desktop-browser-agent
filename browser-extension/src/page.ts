@@ -1,3 +1,5 @@
+import type { PageMeta } from "./shared.js";
+
 /**
  * Functions that run inside a page, in the extension's isolated world. Each is
  * serialized with Function.prototype.toString, so it must not reference
@@ -752,7 +754,7 @@ export function moveCursor(move: CursorMove): Promise<void> {
           { duration: 500, easing: "ease-out" },
         );
       }
-      current.timer = setTimeout(() => {
+      current.timer = window.setTimeout(() => {
         pointer.style.opacity = "0";
       }, IDLE_MS);
     },
@@ -765,4 +767,51 @@ export function hideCursor(hidden: boolean): void {
   for (const host of Array.from(document.querySelectorAll("agent-bridge-cursor"))) {
     (host as HTMLElement).style.setProperty("visibility", hidden ? "hidden" : "visible", "important");
   }
+}
+
+/** The top document's head metadata (see PageMeta); read-only, nothing is fetched. */
+export function pageMeta(): PageMeta {
+  const clip = (value: string | null | undefined): string => (value ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
+  // Drops the fragment and query parameters whose names look like credentials.
+  const cleanUrl = (value: string): string => {
+    let url: URL;
+    try {
+      url = new URL(value, document.baseURI);
+    } catch {
+      return clip(value);
+    }
+    url.hash = "";
+    url.username = "";
+    url.password = "";
+    // Whole words for the short names, so keyword= or author= stay.
+    const credential = /token|secret|session|passw|signature|credential|apikey|(^|[^a-z])(key|auth|sig|code)([^a-z]|$)/i;
+    const names: string[] = [];
+    url.searchParams.forEach((_, name) => names.push(name));
+    for (const name of names) {
+      if (credential.test(name)) url.searchParams.delete(name);
+    }
+    return clip(url.href);
+  };
+  const head = document.head ?? document.createElement("head");
+  const meta: PageMeta = {};
+  const title = clip(document.title);
+  if (title !== "") meta.title = title;
+  const description = clip(head.querySelector('meta[name="description" i]')?.getAttribute("content"));
+  if (description !== "") meta.description = description;
+  const canonical = head.querySelector('link[rel~="canonical" i][href]')?.getAttribute("href");
+  if (canonical) meta.canonical = cleanUrl(canonical);
+  const lang = clip(document.documentElement.getAttribute("lang"));
+  if (lang !== "") meta.lang = lang;
+  const tags: Array<[string, string]> = [];
+  for (const element of Array.from(head.querySelectorAll("meta[property], meta[name]"))) {
+    const name = (element.getAttribute("property") || element.getAttribute("name") || "").trim().toLowerCase();
+    const content = clip(element.getAttribute("content"));
+    if (!/^(og|twitter):/.test(name) || content === "") continue;
+    // URL-valued tags may be relative or protocol-relative; resolve and clean those too.
+    const isUrl = /^(https?:)?\/\//i.test(content) || /:(url|image|video|audio)(:(url|secure_url))?$/.test(name) || /^twitter:(image|player)$/.test(name);
+    tags.push([name, isUrl ? cleanUrl(content) : content]);
+    if (tags.length === 20) break;
+  }
+  if (tags.length > 0) meta.tags = tags;
+  return meta;
 }

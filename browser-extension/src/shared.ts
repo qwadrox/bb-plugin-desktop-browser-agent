@@ -35,8 +35,11 @@ export interface BridgeParams {
   status: {};
   tabs: {};
   open: { url: string };
-  /** `scope` is "main", "dialog" or a ref; `wait_for` waits up to 10 s for text to appear first. */
-  read: { tab_id: number; query?: string; offset?: number; max_chars?: number; scope?: string; wait_for?: string };
+  /**
+   * `scope` is "main", "dialog" or a ref; `wait_for` waits up to 10 s for text to appear first;
+   * `meta` adds the page's head metadata as `meta` (a build before 0.2.2 ignores it).
+   */
+  read: { tab_id: number; query?: string; offset?: number; max_chars?: number; scope?: string; wait_for?: string; meta?: boolean };
   click: { tab_id: number; ref: string; wait_for?: string };
   hover: { tab_id: number; ref: string; wait_for?: string };
   type: { tab_id: number; ref: string; text: string; replace?: boolean; submit?: boolean; wait_for?: string };
@@ -53,6 +56,16 @@ export interface BridgeParams {
   upload: { tab_id: number; ref?: string; paths: string[]; wait_for?: string };
   /** Answers the alert, confirm or prompt a tab is showing; `text` is a prompt's answer. */
   dialog: { tab_id: number; accept: boolean; text?: string };
+}
+
+/** The top document's head metadata in a read with `meta`; absent fields are left out. URLs lose their fragment and credential-like query parameters. */
+export interface PageMeta {
+  title?: string;
+  description?: string;
+  canonical?: string;
+  lang?: string;
+  /** Open Graph and Twitter tags as [name, content], at most 20. */
+  tags?: Array<[string, string]>;
 }
 
 /** A JavaScript dialog (alert, confirm, prompt, beforeunload) a tab is showing. */

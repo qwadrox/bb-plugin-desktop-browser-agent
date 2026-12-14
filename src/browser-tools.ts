@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ToolLabels } from "./catalog.js";
 import type { BrowserCallResult, ToolCallResult } from "./contract.js";
 // Types only: the extension's shared module is bundled into the extension, not the plugin server.
-import type { ActionResult, BridgeParams, BridgeToolMethod, HostErrorCode, TabInfo } from "../browser-extension/src/shared.js";
+import type { ActionResult, BridgeParams, BridgeToolMethod, HostErrorCode, PageMeta, TabInfo } from "../browser-extension/src/shared.js";
 
 /**
  * Agent tools backed by the optional Browser Bridge for bb extension. Each one
@@ -61,6 +61,7 @@ export const BROWSER_TOOLS: readonly BrowserTool[] = [
       offset: z.number().int().min(0).optional().describe("Character offset from a previous read's next offset"),
       max_chars: z.number().int().min(1_000).max(60_000).optional().describe("Default 15000"),
       wait_for: waitFor,
+      meta: z.boolean().optional().describe("Also return the page's title, description, canonical URL, language and og:/twitter: tags"),
       browser,
     }) satisfies z.ZodType<BridgeParams["read"]>,
     labels: { pending: "Reading the page", completed: "Read the page" },
@@ -255,6 +256,21 @@ function tabLine(tab: TabInfo): string {
   return `tab ${tab.tab_id}: ${tab.title === "" ? "(untitled)" : tab.title} — ${tab.url}`;
 }
 
+/** A read's page metadata as a few lines above the outline; none when the extension sent none (builds before 0.2.2 ignore `meta`). */
+function metaLines(value: unknown): string[] {
+  if (typeof value !== "object" || value === null) return [];
+  const meta = value as PageMeta;
+  const pairs: Array<[string, unknown]> = [
+    ["title", meta.title],
+    ["description", meta.description],
+    ["canonical", meta.canonical],
+    ["lang", meta.lang],
+    ...(Array.isArray(meta.tags) ? meta.tags.filter((tag): tag is [string, string] => Array.isArray(tag) && typeof tag[0] === "string") : []),
+  ];
+  const lines = pairs.filter(([, content]) => typeof content === "string" && content !== "").map(([name, content]) => `${name}: ${String(content)}`);
+  return lines.length > 0 ? ["Meta:", ...lines, ""] : [];
+}
+
 function formatTabs(result: Record<string, unknown>): string {
   const tabs = Array.isArray(result.tabs) ? (result.tabs as Array<TabInfo & { active?: boolean; window_id?: number; dialog?: unknown }>) : [];
   const lines = tabs.map(
@@ -271,7 +287,7 @@ export function formatResult(tool: BrowserTool, result: Record<string, unknown>)
       const lines: string[] = [];
       const waited = result.wait_for as ActionResult["wait_for"];
       if (waited !== undefined && !waited.found) lines.push(`(${quote(waited.text)} did not appear within 10 s; this is the page as it is.)`, "");
-      lines.push(typeof result.text === "string" ? result.text : "");
+      lines.push(...metaLines(result.meta), typeof result.text === "string" ? result.text : "");
       if (typeof result.nextOffset === "number") lines.push("", `(More: call browser_read with offset ${result.nextOffset}.)`);
       return lines.join("\n");
     }

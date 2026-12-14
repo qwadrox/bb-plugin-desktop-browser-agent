@@ -206,6 +206,12 @@ How agents see a page:
   reads only the main region, the open dialog, or the part under a ref, and
   `wait_for` waits up to 10 seconds for a text to appear first. An empty page
   says what the browser reports (still loading, hidden) instead of nothing.
+  `meta: true` adds the head's title, description, canonical URL, language
+  and up to 20 `og:` and `twitter:` tags above the outline; URLs drop their
+  fragment, any user name and password, and credential-like query parameters
+  (token, key, secret, auth, session, signature, password, code, such as a
+  pre-signed image link's `X-Amz-Signature`). It needs Browser Bridge for bb
+  0.2.2; an older build ignores it.
 - A ref stays with its element while the element is on the page and
   unchanged, across reads, actions and agents; a new or changed element gets
   a new number, and numbers are not reused within a tab, so an old ref never

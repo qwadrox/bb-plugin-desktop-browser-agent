@@ -8,6 +8,7 @@ import {
   hideCursor,
   locateRef,
   moveCursor,
+  pageMeta,
   pageRoots,
   readValue,
   scrollPage,
@@ -31,6 +32,7 @@ import {
   type BridgeRequest,
   type BridgeStatus,
   type PageDialog,
+  type PageMeta,
   type PopupRequest,
   type StoredSettings,
   type TabInfo,
@@ -927,7 +929,9 @@ async function dispatch({ method, params }: BridgeRequest): Promise<unknown> {
         await waitForLoad(tabId);
         result = await snapshot(tabId, options);
       }
-      return { ...result, ...(waited !== undefined ? { wait_for: waited } : {}) };
+      // Metadata is extra: if it cannot be read (the tab navigated, say), the read still answers.
+      const meta = params.meta === true ? await evaluate<PageMeta>(tabId, pageMeta).catch(() => undefined) : undefined;
+      return { ...result, ...(waited !== undefined ? { wait_for: waited } : {}), ...(meta !== undefined ? { meta } : {}) };
     }
     case "click": {
       const tabId = await allowedTab(params.tab_id, method);
