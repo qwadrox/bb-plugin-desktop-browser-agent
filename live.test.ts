@@ -121,8 +121,10 @@ describe.skipIf(!LIVE)("live against the installed Cua Driver", () => {
       windowId = (windows.windows as Array<{ window_id: number }>)[0]!.window_id;
     }
     try {
-      // The clear key reads "All Clear" on a zero display and "Clear" otherwise.
+      // The clear key reads "All Clear" on a zero display and "Clear" otherwise. Calculator restores
+      // an unfinished expression on launch and "Clear" removes only its last entry, so press it twice.
       const keys: Array<[string, RegExp]> = [
+        ["Clear", /^(all )?clear$/i],
         ["Clear", /^(all )?clear$/i],
         ["6", /^6$/],
         ["Multiply", /^multiply$/i],
@@ -137,8 +139,11 @@ describe.skipIf(!LIVE)("live against the installed Cua Driver", () => {
         for (let attempt = 0; attempt < 10 && !pressed; attempt += 1) {
           // The default tree is Markdown only; the elements array carries each element's token and label.
           const state = structuredOf(await call("cua_get_window_state", { pid, window_id: windowId, query, tree_format: "elements" }));
-          const elements = (state.elements ?? []) as Array<{ element_token: string; label?: string; title?: string; description?: string }>;
-          const target = elements.find((element) => [element.label, element.title, element.description].some((value) => pattern.test(value ?? "")));
+          // A query read walks collapsed menus too (driver 0.72.0+); View > Decimal Places has items "6" and "7", so press only keypad buttons.
+          const elements = (state.elements ?? []) as Array<{ element_token: string; role?: string; label?: string; title?: string; description?: string }>;
+          const target = elements.find(
+            (element) => element.role === "AXButton" && [element.label, element.title, element.description].some((value) => pattern.test(value ?? "")),
+          );
           if (target !== undefined) {
             const clicked = await call("cua_click", { pid, window_id: windowId, element_token: target.element_token });
             clickedText = textOf(clicked);

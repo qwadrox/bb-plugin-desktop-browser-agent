@@ -86,6 +86,7 @@ export const REVIEWED_TOOLS: Readonly<Record<string, Reviewed>> = {
   check_for_update: call(),
   get_config: call(),
   get_agent_cursor_state: call(),
+  set_agent_cursor_badge: call(),
   set_agent_cursor_enabled: call(),
   set_agent_cursor_motion: call(),
   set_agent_cursor_theme: call(),
