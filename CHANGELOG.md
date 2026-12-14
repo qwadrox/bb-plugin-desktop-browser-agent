@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.5.10 - 2026-12-14
+
+- **Tested with Cua Driver 0.73.7.** Installs and updates now target 0.73.7.
+  Among its fixes: `cua_get_window_state` on an app's own popup (a menu in
+  its own window) names the window that holds the popup's elements
+  (`ax_host_window_id`), and reports an app that stopped answering
+  accessibility as `app_unresponsive`; element tokens from an owner window
+  are accepted together with the `window_id` of its owned dialog;
+  `get_guide` returns its text in the structured result; and large browser
+  messages no longer fail the connection.
+
 ## 0.5.9 - 2026-12-07
 
 - **Tested with Cua Driver 0.73.3.** Installs and updates now target 0.73.3.
