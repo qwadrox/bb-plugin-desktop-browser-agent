@@ -1,10 +1,10 @@
 {
-  "driverVersion": "0.73.7",
+  "driverVersion": "0.76.2",
   "sha256": {
     "_install-common.psm1": "99f34a84ceab04d4b488b1db4d71536c7a7ac7e645ac2ec295b4fd85244085b6",
     "_install-common.sh": "cbf440c088b93666a09d9dbca1e45e32bfecd5f292299cf531e75576b2476ad6",
-    "_install-rust.sh": "c21e49dc08416f4f7027df9451564a7d0539a80079d23bde255c18ff0bc34ecf",
-    "install.ps1": "739259a76ca6e597ce7569451fc7b76fd6bb1323440b0ea685202c69d1d6911a",
+    "_install-rust.sh": "d03de5a02dff78012a247f046d1aa6701f83202a49f8de78a7e6390318351bfb",
+    "install.ps1": "42ff92f62f1a821e774bab1b74a251d053e5504019a561fa51019a3e81daaf11",
     "install.sh": "c9056eea6dbbb11749059d5eb506ea800ec761d5337685ec9b307baf72399c51"
   }
 }
