@@ -532,4 +532,86 @@ describe("cua host entry", () => {
     ]);
     await harness.experimental_dispose();
   });
+
+  it("fills missing Linux display variables from systemd user environment when spawning cua-driver mcp", async () => {
+    const server = fakeMcpServer([{ name: "list_windows", inputSchema: { type: "object", properties: {} } }]);
+    const exec = vi.fn(async (command: string, args: readonly string[]): Promise<ExecResult> => {
+      if (command === "systemctl" && args[0] === "--user" && args[1] === "show-environment") {
+        return {
+          code: 0,
+          stdout: [
+            "DISPLAY=:0",
+            "WAYLAND_DISPLAY=wayland-1",
+            "XAUTHORITY=/run/user/1000/xauth_cookie",
+            "XDG_CURRENT_DESKTOP=KDE",
+            "XDG_SESSION_TYPE=wayland",
+            "UNRELATED_TOKEN=ignore-me",
+          ].join("\n"),
+          stderr: "",
+        };
+      }
+      return { code: 1, stdout: "", stderr: "unexpected" };
+    });
+    const { entry, spawnMcp } = deps({
+      platform: "linux",
+      homeDir: "/home/test",
+      env: { PATH: "/usr/bin", HOME: "/home/test", XDG_RUNTIME_DIR: "/run/user/1000" },
+      fileExists: async (path) => path === "/home/test/.local/bin/cua-driver",
+      exec,
+      server,
+    });
+    const harness = experimental_createHostEntryHarness(entry);
+    await harness.experimental_call("callTool", { name: "list_windows", arguments: {}, grants: [] });
+
+    expect(exec).toHaveBeenCalledWith("systemctl", ["--user", "show-environment"], expect.any(Number));
+    expect(spawnMcp).toHaveBeenCalledWith("/home/test/.local/bin/cua-driver", ["mcp"], {
+      DISPLAY: ":0",
+      WAYLAND_DISPLAY: "wayland-1",
+      XAUTHORITY: "/run/user/1000/xauth_cookie",
+      XDG_CURRENT_DESKTOP: "KDE",
+      XDG_SESSION_TYPE: "wayland",
+    });
+    await harness.experimental_dispose();
+  });
+
+  it("falls back cleanly when systemctl is unavailable on Linux and skips it when display env is already set", async () => {
+    const server1 = fakeMcpServer([{ name: "list_windows", inputSchema: { type: "object", properties: {} } }]);
+    const failingExec = vi.fn(async (): Promise<ExecResult> => {
+      throw new Error("spawn systemctl ENOENT");
+    });
+    const noSystemd = deps({
+      platform: "linux",
+      homeDir: "/home/test",
+      env: { PATH: "/usr/bin", HOME: "/home/test" },
+      fileExists: async (path) => path === "/home/test/.local/bin/cua-driver",
+      exec: failingExec,
+      server: server1,
+    });
+    const harness1 = experimental_createHostEntryHarness(noSystemd.entry);
+    await harness1.experimental_call("callTool", { name: "list_windows", arguments: {}, grants: [] });
+    expect(noSystemd.spawnMcp).toHaveBeenCalledWith("/home/test/.local/bin/cua-driver", ["mcp"]);
+    await harness1.experimental_dispose();
+
+    const server2 = fakeMcpServer([{ name: "list_windows", inputSchema: { type: "object", properties: {} } }]);
+    const skippedExec = vi.fn(async (): Promise<ExecResult> => ({ code: 0, stdout: "", stderr: "" }));
+    const completeEnv = deps({
+      platform: "linux",
+      homeDir: "/home/test",
+      env: {
+        PATH: "/usr/bin",
+        HOME: "/home/test",
+        DISPLAY: ":0",
+        WAYLAND_DISPLAY: "wayland-0",
+        XAUTHORITY: "/run/user/1000/xauth_123",
+      },
+      fileExists: async (path) => path === "/home/test/.local/bin/cua-driver",
+      exec: skippedExec,
+      server: server2,
+    });
+    const harness2 = experimental_createHostEntryHarness(completeEnv.entry);
+    await harness2.experimental_call("callTool", { name: "list_windows", arguments: {}, grants: [] });
+    expect(skippedExec).not.toHaveBeenCalledWith("systemctl", expect.anything(), expect.anything());
+    expect(completeEnv.spawnMcp).toHaveBeenCalledWith("/home/test/.local/bin/cua-driver", ["mcp"]);
+    await harness2.experimental_dispose();
+  });
 });
