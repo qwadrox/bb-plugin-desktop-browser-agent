@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Linux desktop sessions from boot-started bb host daemons.** When the host
+  worker runs on Linux without `DISPLAY`, `WAYLAND_DISPLAY`, or `XAUTHORITY`
+  (typical for a systemd user service started at boot before graphical login),
+  it reads missing display variables from `systemctl --user show-environment`
+  before spawning `cua-driver mcp`, without overwriting values already set.
+
 ## 0.5.11 - 2026-12-14
 
 - **Browser Bridge keeps profiles apart.** With the extension on in two
