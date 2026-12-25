@@ -1,7 +1,8 @@
 /**
- * Display and desktop-session variables Cua Driver needs on Linux when the bb
- * host daemon started at boot before a graphical login (e.g. a systemd user
- * service with linger enabled).
+ * Desktop-session variables Cua Driver reads on Linux. A bb host daemon that
+ * started at boot, before a graphical login (e.g. a systemd user service with
+ * linger enabled), has none of the display ones. The compositor sockets are
+ * how the driver lists native Wayland windows on niri, Sway and Hyprland.
  */
 export const LINUX_DISPLAY_ENV_KEYS = [
   "DISPLAY",
@@ -11,18 +12,25 @@ export const LINUX_DISPLAY_ENV_KEYS = [
   "XDG_SESSION_TYPE",
   "DBUS_SESSION_BUS_ADDRESS",
   "XDG_RUNTIME_DIR",
+  "NIRI_SOCKET",
+  "SWAYSOCK",
+  "HYPRLAND_INSTANCE_SIGNATURE",
 ] as const;
 
-const REQUIRED_DISPLAY_KEYS = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"] as const;
 const ALLOWED_KEYS: ReadonlySet<string> = new Set(LINUX_DISPLAY_ENV_KEYS);
 
 function isNonEmpty(value: string | undefined): value is string {
   return typeof value === "string" && value.length > 0;
 }
 
-/** True when at least one core X11/Wayland variable is absent from the worker's own env. */
+/**
+ * True when the worker's own env names no display at all. A worker that has
+ * either one already belongs to a session (X11 never sets WAYLAND_DISPLAY, and
+ * `ssh -X` sets DISPLAY without XAUTHORITY), and filling its gaps could pair
+ * that display with another session's cookie or compositor.
+ */
 export function needsLinuxDisplayEnv(env: Readonly<Record<string, string | undefined>>): boolean {
-  return REQUIRED_DISPLAY_KEYS.some((key) => !isNonEmpty(env[key]));
+  return !isNonEmpty(env.DISPLAY) && !isNonEmpty(env.WAYLAND_DISPLAY);
 }
 
 function unquoteSystemdValue(raw: string): string {

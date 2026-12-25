@@ -367,9 +367,9 @@ export function createCuaHostEntry(deps: HostDependencies) {
 
   /**
    * On Linux, a bb host daemon started at boot (e.g. via systemd linger) runs
-   * before graphical login and lacks DISPLAY / WAYLAND_DISPLAY / XAUTHORITY.
-   * Pull any missing display variables from systemd's user manager so
-   * `cua-driver mcp` can reach the active desktop session.
+   * before graphical login and has no display. The desktop session exports its
+   * variables to systemd's user manager, so read them from there on each
+   * connect; without systemd, the driver starts with the worker's own env.
    */
   async function resolveLinuxDisplayEnv(): Promise<Record<string, string> | undefined> {
     if (deps.platform !== "linux" || !needsLinuxDisplayEnv(deps.env)) return undefined;

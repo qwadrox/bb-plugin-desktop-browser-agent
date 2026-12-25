@@ -2,21 +2,16 @@ import { describe, expect, it } from "vitest";
 import { needsLinuxDisplayEnv, parseSystemdEnvironment } from "./linux-display-env.js";
 
 describe("needsLinuxDisplayEnv", () => {
-  it("is true when DISPLAY, WAYLAND_DISPLAY, or XAUTHORITY is missing or empty", () => {
+  it("is true when the worker has no display, unset or empty", () => {
     expect(needsLinuxDisplayEnv({})).toBe(true);
-    expect(needsLinuxDisplayEnv({ DISPLAY: ":0" })).toBe(true);
-    expect(needsLinuxDisplayEnv({ DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0" })).toBe(true);
-    expect(needsLinuxDisplayEnv({ DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0", XAUTHORITY: "" })).toBe(true);
+    expect(needsLinuxDisplayEnv({ DISPLAY: "", WAYLAND_DISPLAY: "" })).toBe(true);
+    expect(needsLinuxDisplayEnv({ XDG_RUNTIME_DIR: "/run/user/1000" })).toBe(true);
   });
 
-  it("is false when all three core display variables are already set", () => {
-    expect(
-      needsLinuxDisplayEnv({
-        DISPLAY: ":0",
-        WAYLAND_DISPLAY: "wayland-1",
-        XAUTHORITY: "/run/user/1000/xauth_abc",
-      }),
-    ).toBe(false);
+  it("is false when the worker already belongs to an X11, ssh -X or Wayland session", () => {
+    expect(needsLinuxDisplayEnv({ DISPLAY: ":0", XAUTHORITY: "/run/user/1000/xauth_abc" })).toBe(false);
+    expect(needsLinuxDisplayEnv({ DISPLAY: "localhost:10.0" })).toBe(false);
+    expect(needsLinuxDisplayEnv({ WAYLAND_DISPLAY: "wayland-1" })).toBe(false);
   });
 });
 
@@ -43,6 +38,20 @@ describe("parseSystemdEnvironment", () => {
       XDG_SESSION_TYPE: "wayland",
       DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus,guid=1234",
       XDG_RUNTIME_DIR: "/run/user/1000",
+    });
+  });
+
+  it("passes on the compositor sockets the driver lists native Wayland windows through", () => {
+    const stdout = [
+      "NIRI_SOCKET=/run/user/1000/niri.wayland-1.42.sock",
+      "SWAYSOCK=/run/user/1000/sway-ipc.1000.42.sock",
+      "HYPRLAND_INSTANCE_SIGNATURE=abc_1_2",
+    ].join("\n");
+
+    expect(parseSystemdEnvironment(stdout, {})).toEqual({
+      NIRI_SOCKET: "/run/user/1000/niri.wayland-1.42.sock",
+      SWAYSOCK: "/run/user/1000/sway-ipc.1000.42.sock",
+      HYPRLAND_INSTANCE_SIGNATURE: "abc_1_2",
     });
   });
 
