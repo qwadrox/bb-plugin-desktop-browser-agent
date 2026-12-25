@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.12 - 2026-12-25
+
 - **Linux desktop sessions from boot-started bb host daemons.** When the host
   worker runs on Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY` (typical for
   a systemd user service started at boot, before graphical login), it reads the
