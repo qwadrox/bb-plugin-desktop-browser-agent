@@ -20,6 +20,7 @@ import {
 } from "./src/contract.js";
 import { bridgeLayout, bridgeState, callBrowser, installBridge, uninstallBridge } from "./src/browser-host.js";
 import { INSTALLER_LAYOUT, TESTED_INSTALLER, installerFiles, releaseTag, sha256Hex, type InstallerRecord } from "./src/installer.js";
+import { needsLinuxDisplayEnv, parseSystemdEnvironment } from "./src/linux-display-env.js";
 import { McpStdioClient, type McpChild, type McpContentPart } from "./src/mcp-client.js";
 import { errorMessage } from "./src/errors.js";
 import { CUA_INSTALL_DOCS_URL, INSTALL_SCRIPT_URLS } from "./src/links.js";
@@ -63,7 +64,8 @@ export interface HostDependencies {
   sleep(ms: number): Promise<void>;
   fileExists(path: string): Promise<boolean>;
   exec(command: string, args: readonly string[], timeoutMs: number): Promise<ExecResult>;
-  spawnMcp(command: string, args: readonly string[]): McpChild;
+  /** `env` is merged over the worker's own environment when provided. */
+  spawnMcp(command: string, args: readonly string[], env?: Readonly<Record<string, string>>): McpChild;
   fetchBytes(url: string, signal: AbortSignal): Promise<Uint8Array>;
   makeDir(path: string): Promise<void>;
   writeFile(path: string, content: Uint8Array): Promise<void>;
@@ -363,6 +365,20 @@ export function createCuaHostEntry(deps: HostDependencies) {
     throw new Error(`The Cua Driver service did not come back after restarting it with ${flags.join(" ")}.`);
   }
 
+  /**
+   * On Linux, a bb host daemon started at boot (e.g. via systemd linger) runs
+   * before graphical login and has no display. The desktop session exports its
+   * variables to systemd's user manager, so read them from there on each
+   * connect; without systemd, the driver starts with the worker's own env.
+   */
+  async function resolveLinuxDisplayEnv(): Promise<Record<string, string> | undefined> {
+    if (deps.platform !== "linux" || !needsLinuxDisplayEnv(deps.env)) return undefined;
+    const result = await safeExec("systemctl", ["--user", "show-environment"]);
+    if (result.code !== 0) return undefined;
+    const extra = parseSystemdEnvironment(result.stdout, deps.env);
+    return Object.keys(extra).length > 0 ? extra : undefined;
+  }
+
   async function connect(
     context: { experimental_retainWorker(): ExperimentalHostWorkerLease },
     grants: readonly DriverGrant[],
@@ -385,7 +401,8 @@ export function createCuaHostEntry(deps: HostDependencies) {
         );
       }
       await ensureDaemonGrants(binary, grants);
-      const child = deps.spawnMcp(binary, ["mcp"]);
+      const mcpEnv = await resolveLinuxDisplayEnv();
+      const child = mcpEnv === undefined ? deps.spawnMcp(binary, ["mcp"]) : deps.spawnMcp(binary, ["mcp"], mcpEnv);
       const next = new McpStdioClient(child);
       next.onClose((reason) => {
         // A client that is no longer current was ended by disconnect(), which has already reported it.
@@ -750,8 +767,12 @@ export default createCuaHostEntry({
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   fileExists: (path) => access(path).then(() => true, () => false),
   exec: execCommand,
-  spawnMcp(command, args) {
-    return spawn(command, [...args], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  spawnMcp(command, args, env) {
+    return spawn(command, [...args], {
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+      ...(env === undefined ? {} : { env: { ...process.env, ...env } }),
+    });
   },
   async fetchBytes(url, signal) {
     const response = await fetch(url, { signal, redirect: "follow" });

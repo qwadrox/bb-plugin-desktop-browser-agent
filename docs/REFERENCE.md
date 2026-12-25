@@ -25,6 +25,9 @@ Everything the [README](../README.md) leaves out: setup by hand, every setting, 
   Tested on macOS 14+. Cua Driver also supports Windows 10/11 and Linux
   x86_64 with X11 or XWayland plus AT-SPI 2, and the plugin has code paths
   for both, but neither has been tested with this plugin yet.
+  On Linux, a bb host daemon that started before the graphical login has no
+  display of its own; the plugin then takes the desktop session's variables
+  from `systemctl --user show-environment` when it starts the driver.
   The tested release, by hand:
 
   ```sh
