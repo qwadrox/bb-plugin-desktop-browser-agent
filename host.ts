@@ -22,6 +22,7 @@ import { bridgeLayout, bridgeState, callBrowser, installBridge, uninstallBridge 
 import { INSTALLER_LAYOUT, TESTED_INSTALLER, installerFiles, releaseTag, sha256Hex, type InstallerRecord } from "./src/installer.js";
 import { needsLinuxDisplayEnv, parseSystemdEnvironment } from "./src/linux-display-env.js";
 import { McpStdioClient, type McpChild, type McpContentPart } from "./src/mcp-client.js";
+import { isOlderVersion } from "./src/drift.js";
 import { errorMessage } from "./src/errors.js";
 import { CUA_INSTALL_DOCS_URL, INSTALL_SCRIPT_URLS } from "./src/links.js";
 import packageJson from "./package.json";
@@ -202,6 +203,23 @@ export function parseUpdateCheck(stdout: string): { latestVersion: string | null
   } catch {
     return { latestVersion: null, updateAvailable: null };
   }
+}
+
+/** `cua-driver --version` prints "cua-driver 0.87.0"; the bare version, or null. */
+export function parseDriverVersion(stdout: string): string | null {
+  return stdout.trim().replace(/^cua-driver\s+/i, "") || null;
+}
+
+/**
+ * Cua Driver 0.77.0 packed its default MCP server into a few multi-action
+ * tools (apps, computer, browser); `--legacy-mcp` serves the individual tools
+ * this plugin offers. Older drivers refuse the flag. A version that is not
+ * x.y.z, or none, is taken as new.
+ */
+export const LEGACY_MCP_SINCE = "0.77.0";
+
+export function mcpArguments(version: string | null): string[] {
+  return version !== null && isOlderVersion(version, LEGACY_MCP_SINCE) ? ["mcp"] : ["mcp", "--legacy-mcp"];
 }
 
 /**
@@ -402,7 +420,9 @@ export function createCuaHostEntry(deps: HostDependencies) {
       }
       await ensureDaemonGrants(binary, grants);
       const mcpEnv = await resolveLinuxDisplayEnv();
-      const child = mcpEnv === undefined ? deps.spawnMcp(binary, ["mcp"]) : deps.spawnMcp(binary, ["mcp"], mcpEnv);
+      const versionRun = await safeExec(binary, ["--version"]);
+      const args = mcpArguments(versionRun.code === 0 ? parseDriverVersion(versionRun.stdout) : null);
+      const child = mcpEnv === undefined ? deps.spawnMcp(binary, args) : deps.spawnMcp(binary, args, mcpEnv);
       const next = new McpStdioClient(child);
       next.onClose((reason) => {
         // A client that is no longer current was ended by disconnect(), which has already reported it.
@@ -475,7 +495,7 @@ export function createCuaHostEntry(deps: HostDependencies) {
     const errors: string[] = [];
     const version = await safeExec(binary, ["--version"]);
     if (version.code === 0) {
-      base.version = version.stdout.trim().replace(/^cua-driver\s+/i, "") || null;
+      base.version = parseDriverVersion(version.stdout);
     } else {
       errors.push(`--version failed: ${version.stderr.trim() || String(version.code)}`);
     }

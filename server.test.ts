@@ -68,7 +68,7 @@ const NEWER_DRIVER: CatalogTool[] = [
   },
   { name: "run_steps", description: "Run steps.", inputSchema: object({ steps: { type: "array" } }, ["steps"]), annotations: { readOnlyHint: false } },
   { name: "list_windows", description: "List windows.", inputSchema: object({ node: { $ref: "#" } }), annotations: { readOnlyHint: true } },
-  { name: "run_script", description: "Run AppleScript.", inputSchema: object({ source: { type: "string" } }), annotations: { readOnlyHint: false } },
+  { name: "kill_app", description: "Force-quit an app.", inputSchema: object({ pid: { type: "integer" } }), annotations: { readOnlyHint: false } },
   { name: "peek_menu_bar", description: "Read the menu bar.", inputSchema: object(), annotations: { readOnlyHint: true } },
   { name: "wipe_window", description: "Close every window.", inputSchema: object(), annotations: { readOnlyHint: false } },
   { name: "start_session", description: "Start.", inputSchema: object({ session: { type: "string" } }), annotations: {} },
@@ -163,7 +163,7 @@ describe("routing", () => {
   it("offers cua tools to claude-code and pi but not to codex in prefer-native mode", async () => {
     const { harness } = await load();
     const claude = await harness.behavior.resolveAgentConfiguration(context("claude-code"));
-    expect(names(claude)).toEqual(expect.arrayContaining(["cua_call", "cua_describe", "cua_status", "cua_run_steps", "cua_get_window_state", "cua_browser_click"]));
+    expect(names(claude)).toEqual(expect.arrayContaining(["cua_call", "cua_describe", "cua_status", "cua_run_steps", "cua_get_window_state", "cua_browser_cdp"]));
     expect(claude.skills).toEqual(["desktop-browser-agent"]);
     expect(claude.instructions).toMatch(/cua_describe lists every tool/);
 
@@ -204,7 +204,7 @@ describe("exposure policy", () => {
     const { harness } = await load();
     const tools = names(await harness.behavior.resolveAgentConfiguration(context("claude-code")));
     expect(tools).toEqual(expect.arrayContaining(["cua_click", "cua_run_steps", "cua_clipboard_read"]));
-    for (const hidden of ["cua_run_script", "cua_kill_app", "cua_set_config", "cua_get_screen_size", "cua_start_session"]) {
+    for (const hidden of ["cua_kill_app", "cua_set_config", "cua_start_recording", "cua_check_permissions", "cua_hover", "cua_start_session"]) {
       expect(tools).not.toContain(hidden);
     }
   });
@@ -212,18 +212,18 @@ describe("exposure policy", () => {
   it("gates cua_call with the same policy as dedicated tools", async () => {
     const { harness, toolCalls } = await load();
 
-    const allowed = structured(await harness.behavior.callAgentTool("cua_call", { tool: "get_screen_size", arguments: {} }));
+    const allowed = structured(await harness.behavior.callAgentTool("cua_call", { tool: "check_permissions", arguments: {} }));
     expect(allowed.isError).toBe(false);
-    expect(toolCalls()[0]).toMatchObject({ name: "get_screen_size" });
+    expect(toolCalls()[0]).toMatchObject({ name: "check_permissions" });
 
     const prefixed = structured(await harness.behavior.callAgentTool("cua_call", { tool: "cua_click", arguments: { pid: 1 } }));
     expect(prefixed.isError).toBe(false);
     expect(toolCalls()[1]).toMatchObject({ name: "click", arguments: { pid: 1 } });
 
-    const refused = structured(await harness.behavior.callAgentTool("cua_call", { tool: "run_script", arguments: { source: "x" } }));
+    const refused = structured(await harness.behavior.callAgentTool("cua_call", { tool: "kill_app", arguments: { pid: 9 } }));
     expect(refused.isError).toBe(true);
-    expect(text(refused)).toMatch(/run_script is turned off.*Do not reach the same capability another way/s);
-    expect(text(refused)).toContain("bb cua expose run_script call");
+    expect(text(refused)).toMatch(/kill_app is turned off.*Do not reach the same capability another way/s);
+    expect(text(refused)).toContain("bb cua expose kill_app call");
 
     const managed = structured(await harness.behavior.callAgentTool("cua_call", { tool: "start_session", arguments: {} }));
     expect(managed.isError).toBe(true);
@@ -233,11 +233,11 @@ describe("exposure policy", () => {
 
   it("lets the user change one tool's exposure from the CLI or the app", async () => {
     const { harness, toolCalls } = await load();
-    const exposed = await harness.behavior.runCli(["expose", "run_script", "call"]);
+    const exposed = await harness.behavior.runCli(["expose", "kill_app", "call"]);
     expect(exposed).toMatchObject({ exitCode: 0 });
-    expect(exposed.stdout).toMatch(/run_script: call/);
-    await harness.behavior.callAgentTool("cua_call", { tool: "run_script", arguments: { source: "x" } });
-    expect(toolCalls()[0]).toMatchObject({ name: "run_script" });
+    expect(exposed.stdout).toMatch(/kill_app: call/);
+    await harness.behavior.callAgentTool("cua_call", { tool: "kill_app", arguments: { pid: 9 } });
+    expect(toolCalls()[0]).toMatchObject({ name: "kill_app" });
 
     await harness.behavior.runCli(["expose", "cua_click", "off"]);
     expect(names(await harness.behavior.resolveAgentConfiguration(context("claude-code")))).not.toContain("cua_click");
@@ -258,7 +258,7 @@ describe("exposure policy", () => {
   it("turns a whole group off, cua_call included", async () => {
     const { harness, toolCalls } = await load({ settings: { browserTools: false, clipboardTools: false } });
     const tools = names(await harness.behavior.resolveAgentConfiguration(context("pi")));
-    expect(tools).not.toContain("cua_browser_click");
+    expect(tools).not.toContain("cua_browser_cdp");
     expect(tools).not.toContain("cua_clipboard_read");
     expect(tools).toEqual(expect.arrayContaining(["cua_call", "cua_status", "cua_click"]));
     const refused = structured(await harness.behavior.callAgentTool("cua_call", { tool: "clipboard_read", arguments: {} }));
@@ -272,9 +272,9 @@ describe("exposure policy", () => {
     const refused = await harness.behavior.runCli(["call", "kill_app", '{"pid":1}']);
     expect(refused.exitCode).toBe(1);
     expect(refused.stdout).toMatch(/kill_app is turned off/);
-    const allowed = await harness.behavior.runCli(["call", "get_screen_size", "--json"]);
+    const allowed = await harness.behavior.runCli(["call", "check_permissions", "--json"]);
     expect(allowed.exitCode).toBe(0);
-    expect(toolCalls().map((call) => call.name)).toEqual(["get_screen_size"]);
+    expect(toolCalls().map((call) => call.name)).toEqual(["check_permissions"]);
 
     const { harness: screenshots } = await load({
       toolResult: { content: [{ type: "image", data: "A".repeat(2_000_000), mimeType: "image/png" }], isError: false },
@@ -325,7 +325,7 @@ describe("live catalog", () => {
     const reloaded = await harness.lifecycle.reload(plugin);
     const configuration = await reloaded.harness.behavior.resolveAgentConfiguration(context("claude-code"));
     expect(names(configuration)).toContain("cua_list_windows");
-    expect(names(configuration)).not.toContain("cua_zoom");
+    expect(names(configuration)).not.toContain("cua_get_window_state");
   });
 
   it("asks the driver again before refusing an unknown tool name", async () => {
@@ -356,7 +356,7 @@ describe("live catalog", () => {
     expect(described).toMatch(/^Cua Driver 9\.0\.0 is untested/);
     expect(described).toMatch(/Dedicated tools \(call them directly\):\n- cua_click: Click an element by element_token/);
     expect(described).toMatch(/Through cua_call \{tool, arguments\}:\n- peek_menu_bar/);
-    expect(described).toMatch(/Turned off by the user.*\n- run_script: .*\n- wipe_window/s);
+    expect(described).toMatch(/Turned off by the user.*\n- kill_app: .*\n- wipe_window/s);
     expect(described).not.toMatch(/^- (cua_)?start_session/m);
 
     const one = text(await harness.behavior.callAgentTool("cua_describe", { tool: "cua_click" }));
@@ -500,24 +500,25 @@ describe("asking before sensitive actions", () => {
 
   it("remembers an approval for the rest of the thread, and only that thread", async () => {
     const { harness, toolCalls } = await load({ settings: { confirmSensitiveTools: true } });
-    const first = harness.behavior.callAgentTool("cua_browser_set_input_files", { ref: "r1", files: ["/tmp/a.pdf"] }, { threadId: "thr_1" });
+    const script = (expression: string) => ({ target_id: "bt-1", tab_id: "tab-1", method: "Runtime.evaluate", params: { expression } });
+    const first = harness.behavior.callAgentTool("cua_browser_cdp", script("document.title"), { threadId: "thr_1" });
     const request = await asked(harness);
-    expect(request.payload).toMatchObject({ arguments: expect.stringContaining("/tmp/a.pdf") });
+    expect(request.payload).toMatchObject({ reason: expect.stringMatching(/JavaScript/), arguments: expect.stringContaining("document.title") });
     harness.behavior.submitInteraction(request.id, { allow: "thread" });
     await first;
-    await harness.behavior.callAgentTool("cua_browser_set_input_files", { ref: "r2", files: ["/tmp/b.pdf"] }, { threadId: "thr_1" });
+    await harness.behavior.callAgentTool("cua_browser_cdp", script("location.href"), { threadId: "thr_1" });
     expect(harness.inspection.pendingInteractions).toHaveLength(0);
     expect(toolCalls()).toHaveLength(2);
 
-    const other = harness.behavior.callAgentTool("cua_browser_set_input_files", { ref: "r3", files: ["/tmp/c.pdf"] }, { threadId: "thr_2" });
+    const other = harness.behavior.callAgentTool("cua_browser_cdp", script("1"), { threadId: "thr_2" });
     harness.behavior.cancelInteraction((await asked(harness)).id);
     expect(structured(await other).isError).toBe(true);
 
     await harness.behavior.emitThreadEvent("thread.archived", { thread: makeThreadResponse({ id: "thr_1" }) });
-    const archived = harness.behavior.callAgentTool("cua_browser_set_input_files", { ref: "r4", files: ["/tmp/d.pdf"] }, { threadId: "thr_1" });
+    const archived = harness.behavior.callAgentTool("cua_browser_cdp", script("2"), { threadId: "thr_1" });
     harness.behavior.cancelInteraction((await asked(harness)).id);
     await archived;
-    expect(toolCalls().filter((call) => call.name === "browser_set_input_files")).toHaveLength(2);
+    expect(toolCalls().filter((call) => call.name === "browser_cdp")).toHaveLength(2);
   });
 
   it("asks only for the sensitive form of a tool, through cua_call and `bb cua call` too", async () => {
@@ -525,8 +526,10 @@ describe("asking before sensitive actions", () => {
     await harness.behavior.callAgentTool("cua_clipboard_read", {});
     await harness.behavior.callAgentTool("cua_browser_prepare", { allow_launch: true });
     await harness.behavior.callAgentTool("cua_click", { pid: 4, element_token: "s1:2" });
+    await harness.behavior.callAgentTool("cua_browser_cdp", { target_id: "bt-1", tab_id: "tab-1", method: "Page.navigate", params: { url: "https://example.org/" } });
+    await harness.behavior.callAgentTool("cua_get_desktop_state", { metadata_only: "display" });
     expect(harness.inspection.pendingInteractions).toHaveLength(0);
-    expect(toolCalls()).toHaveLength(3);
+    expect(toolCalls()).toHaveLength(5);
 
     const attach = harness.behavior.callAgentTool("cua_call", {
       tool: "browser_prepare",
@@ -541,7 +544,7 @@ describe("asking before sensitive actions", () => {
     expect((await fromThread).exitCode).toBe(1);
     // Outside any thread the command is the user's own.
     expect((await harness.behavior.runCli(["call", "clipboard_write", '{"text":"x"}'])).exitCode).toBe(0);
-    expect(toolCalls()).toHaveLength(4);
+    expect(toolCalls()).toHaveLength(6);
   });
 
   it("tells agents and the settings list which tools ask first", async () => {
@@ -550,7 +553,7 @@ describe("asking before sensitive actions", () => {
     expect(configuration.instructions).toMatch(/wait for the user to approve them in the thread/);
     const state = (await harness.behavior.callRpc("getState", null)) as { tools: Array<{ name: string; asksFirst: boolean }> };
     const asking = state.tools.filter((tool) => tool.asksFirst).map((tool) => tool.name);
-    expect(asking).toEqual(expect.arrayContaining(["browser_prepare", "browser_set_input_files", "clipboard_read", "get_desktop_state", "run_script"]));
+    expect(asking).toEqual(expect.arrayContaining(["browser_cdp", "browser_prepare", "clipboard_read", "get_desktop_state", "kill_app"]));
     expect(asking).not.toContain("click");
   });
 });

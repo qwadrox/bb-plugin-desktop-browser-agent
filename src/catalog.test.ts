@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { META_TOOLS, advertisedSchema, agentToolName, driverToolName, overridableSchema } from "./catalog.js";
 import { diffCatalogs, formatDrift, hasDrift, isOlderVersion, summarizeDrift } from "./drift.js";
 import { compactSchema, firstSentence, leadParagraph, normalizeDriverTool, normalizeDriverTools, type DriverTool } from "./driver-tools.js";
-import { REVIEWED_TOOLS, defaultExposure, groupOf, normalizeOverrides, resolveExposure } from "./exposure.js";
+import { REVIEWED_TOOLS, defaultExposure, groupOf, mayAskFirst, normalizeOverrides, resolveExposure, sensitiveAction } from "./exposure.js";
 import { SNAPSHOT_CATALOG, TESTED_DRIVER_VERSION } from "./snapshot.js";
 
 function tool(name: string, schema: Record<string, unknown> = { type: "object" }, readOnly?: boolean): DriverTool {
@@ -14,7 +14,7 @@ const allGroups = { overrides: {}, enabledGroups: new Set(["desktop", "browser",
 describe("tested snapshot", () => {
   it("records the driver version and its full tool list", () => {
     expect(TESTED_DRIVER_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(SNAPSHOT_CATALOG.tools.length).toBeGreaterThan(40);
+    expect(SNAPSHOT_CATALOG.tools.length).toBeGreaterThan(30);
     expect(SNAPSHOT_CATALOG.tools.map((entry) => entry.name)).toContain("run_steps");
   });
 
@@ -31,7 +31,7 @@ describe("tested snapshot", () => {
     const bytes = new TextEncoder().encode(JSON.stringify(SNAPSHOT_CATALOG)).byteLength;
     expect(bytes).toBeLessThan(256 * 1024);
     const dedicated = SNAPSHOT_CATALOG.tools.filter((entry) => resolveExposure(entry.name, entry, allGroups) === "tool");
-    expect(dedicated.length).toBeGreaterThan(20);
+    expect(dedicated.length).toBeGreaterThan(15);
     for (const entry of dedicated) expect(overridableSchema(entry.inputSchema), entry.name).not.toBeNull();
     const prompt = dedicated.reduce((sum, entry) => sum + JSON.stringify(advertisedSchema(entry.inputSchema)).length, 0);
     expect(prompt).toBeLessThan(80_000);
@@ -125,7 +125,28 @@ describe("exposure", () => {
       expect(defaultExposure(name, tool(name)).exposure, name).toBe("off");
     }
     expect(defaultExposure("run_steps", tool("run_steps")).exposure).toBe("tool");
-    expect(defaultExposure("get_screen_size", tool("get_screen_size")).exposure).toBe("call");
+    expect(defaultExposure("check_permissions", tool("check_permissions")).exposure).toBe("call");
+  });
+
+  it("offers the driver 0.85 browser command as a dedicated browser tool, and hover through cua_call", () => {
+    expect(defaultExposure("browser_cdp", tool("browser_cdp"))).toEqual({ exposure: "tool", source: "reviewed" });
+    expect(groupOf("browser_cdp")).toBe("browser");
+    expect(defaultExposure("hover", tool("hover"))).toEqual({ exposure: "call", source: "reviewed" });
+    expect(defaultExposure("set_agent_cursor", tool("set_agent_cursor"))).toEqual({ exposure: "call", source: "reviewed" });
+  });
+
+  it("asks before page JavaScript and whole-screen captures, not before other browser commands or screen metadata", () => {
+    expect(sensitiveAction("browser_cdp", { method: "Runtime.evaluate", params: { expression: "1" } })?.key).toBe("browser_cdp:script");
+    expect(sensitiveAction("browser_cdp", { method: "Runtime.callFunctionOn" })?.key).toBe("browser_cdp:script");
+    expect(sensitiveAction("browser_cdp", { method: "Page.navigate", params: { url: "https://example.org/" } })).toBeNull();
+    expect(sensitiveAction("browser_cdp", { method: "Input.insertText" })).toBeNull();
+    expect(mayAskFirst("browser_cdp")).toBe(true);
+    expect(sensitiveAction("get_desktop_state", {})?.key).toBe("get_desktop_state");
+    expect(sensitiveAction("get_desktop_state", { metadata_only: "display" })).toBeNull();
+    expect(sensitiveAction("get_desktop_state", { metadata_only: "pointer" })).toBeNull();
+    expect(sensitiveAction("get_desktop_state", { metadata_only: "everything" })?.key).toBe("get_desktop_state");
+    // An older driver's tool a user turned on still asks.
+    expect(sensitiveAction("run_script", {})?.key).toBe("run_script");
   });
 
   it("lets only read-only unreviewed tools through, and only through cua_call", () => {

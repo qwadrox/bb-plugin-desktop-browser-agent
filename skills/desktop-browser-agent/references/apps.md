@@ -48,7 +48,7 @@ the app you are about to use.
   field; results load by themselves. If the field is missing, scroll the
   sidebar to the top. The filter field filters the current view only.
 - A sidebar item can open a sub-view; the back button returns.
-- Double-click a track (`cua_double_click`) to play it. To queue it, use
+- Double-click a track (`cua_click` with `count: 2`) to play it. To queue it, use
   its More button (or a right-click) and Play Next or Play Last.
 
 ## Spotify

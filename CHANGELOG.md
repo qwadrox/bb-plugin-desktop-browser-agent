@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+## 0.5.13 - 2026-12-28
+
+- **Tested with Cua Driver 0.87.0.** Installs and updates now target 0.87.0.
+  Since 0.77.0, plain `cua-driver mcp` serves a packed surface of three
+  multi-action tools (`apps`, `computer`, `browser`), so with a driver of
+  0.77.0 or later the plugin found no tools it knew and offered only
+  `cua_call`, `cua_describe` and `cua_status`. The host now starts
+  `cua-driver mcp --legacy-mcp` for 0.77.0 and later, which serves the
+  individual tools, and plain `cua-driver mcp` for older drivers.
+- **Browser windows through `cua_browser_cdp`.** Cua Driver 0.85.0 replaced
+  its per-action browser tools (`browser_navigate`, `browser_click`,
+  `browser_type`, `browser_select`, `browser_pointer`, `browser_dialog`,
+  `browser_download`, `browser_set_input_files`) with one tool that sends a
+  Chrome DevTools Protocol command to a bound tab: `Page.navigate`,
+  `Runtime.evaluate`, `Input.*` events, `Page.handleJavaScriptDialog` and
+  other tab commands. `cua_get_browser_state` now returns the `target_id`
+  and the tabs for it. The driver refuses downloads, file inputs and cookies
+  through it, so `cua_browser_download` and `cua_browser_set_input_files`
+  have no successor; the extension's `browser_upload` still attaches files.
+  With **Ask before sensitive actions** on, page JavaScript
+  (`Runtime.evaluate`, `Runtime.callFunctionOn`) asks first.
+- **Fewer, broader desktop tools.** `cua_double_click` and `cua_right_click`
+  are `cua_click` with `count: 2` or `button: "right"`; `cua_hotkey` is
+  `cua_press_key` with `modifiers`. `cua_verify_state` and `cua_zoom` are
+  gone: verify with `observe` on `cua_run_steps` or a `query` read, and crop
+  a screenshot instead of zooming. `get_screen_size` and
+  `get_cursor_position` are `cua_get_desktop_state` with `metadata_only:
+  "display"` or `"pointer"`, which does not ask first. `run_steps` steps no
+  longer take `wait_for` or `expect`.
+- **New through `cua_call`:** `hover` (hover-only controls and tooltips,
+  also a `cua_run_steps` step) and `set_agent_cursor` (replaces the four
+  `set_agent_cursor_*` setters). Removed upstream: `run_script`, `page`,
+  `get_guide`, `get_accessibility_tree`, `move_cursor`, `install_extension`,
+  `install_ffmpeg`, `replay_trajectory` and `browser_motion_policy`.
+- On a driver older than 0.87.0, its tools that 0.87.0 removed are not
+  reviewed any more: they are off unless the driver marks them read-only.
+  Update Cua Driver from the plugin's settings page.
+
 ## 0.5.12 - 2026-12-25
 
 - **Linux desktop sessions from boot-started bb host daemons.** When the host
