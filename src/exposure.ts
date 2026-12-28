@@ -40,71 +40,47 @@ const off = (group: ToolGroup = "desktop"): Reviewed => ({ group, exposure: "off
 export const REVIEWED_TOOLS: Readonly<Record<string, Reviewed>> = {
   // Find and read.
   list_apps: tool("List running and installed desktop apps with pid and bundle id or launch path. Start here to find a target app.", "Listing desktop apps", "Listed desktop apps"),
-  list_windows: tool("List top-level windows with window_id, title, bounds, and z_index (higher is frontmost). Filter by pid.", "Listing windows", "Listed windows"),
+  list_windows: tool("List top-level windows with window_id, title, bounds, and z_index (higher is frontmost). Filter by pid or app.", "Listing windows", "Listed windows"),
   get_window_state: tool("Snapshot one window: accessibility tree with element_token per element plus a screenshot. Call before element actions; tokens expire on the next snapshot.", "Reading window state", "Read window state"),
-  get_accessibility_tree: tool("Lightweight desktop overview: running apps and on-screen windows with bounds, z-order and owner pid. Cheaper than a screenshot for finding a target window.", "Reading desktop overview", "Read desktop overview"),
-  get_desktop_state: tool("Capture the full primary display. Use only for desktop-scope work with no single target window.", "Capturing desktop", "Captured desktop"),
-  zoom: tool("Capture a cropped, full-resolution image of a window region for reading small text.", "Zooming into window", "Zoomed into window"),
-  verify_state: tool("Verify bounded predicates against one window, for example that an element with a label exists. Returns satisfied, unsatisfied, or unknown; unknown never means success.", "Verifying window state", "Verified window state"),
+  get_desktop_state: tool("Capture the full primary display. Use only for desktop-scope work with no single target window. metadata_only \"display\" or \"pointer\" returns just the screen size or the pointer position, without a screenshot.", "Capturing desktop", "Captured desktop"),
   // Act.
-  run_steps: tool("The default way to act: run one or more action steps (click, type_text, press_key, hotkey, set_value, scroll, drag, ...) in order in ONE call, stop at the first failure, and with `observe` get the window's new state in the same response. For example {pid: 812, window_id: 3, steps: [{tool: \"click\", args: {element_token: \"s1:4\"}}, {tool: \"type_text\", args: {text: \"hello\"}}, {tool: \"press_key\", args: {key: \"Return\"}}], observe: {}}. Steps take optional wait_for/expect checks and may name targets by role and name; cua_describe {tool: \"run_steps\"} has the full format.", "Running steps", "Ran steps"),
-  click: tool("Click an element by element_token (preferred) or window-local x,y. Background delivery by default. Check effect and escalation in the result before retrying.", "Clicking", "Clicked"),
-  double_click: tool("Double-click an element or window-local coordinates.", "Double-clicking", "Double-clicked"),
-  right_click: tool("Right-click an element or window-local coordinates to open a context menu.", "Right-clicking", "Right-clicked"),
+  run_steps: tool("The default way to act: run one or more action steps (click, type_text, press_key, set_value, scroll, drag, hover) in order in ONE call, stop at the first failure, and with `observe` get the window's new state in the same response. For example {pid: 812, window_id: 3, steps: [{tool: \"click\", args: {element_token: \"s1:4\"}}, {tool: \"type_text\", args: {text: \"hello\"}}, {tool: \"press_key\", args: {key: \"return\"}}], observe: {}}. cua_describe {tool: \"run_steps\"} has the full format.", "Running steps", "Ran steps"),
+  click: tool("Click an element by element_token (preferred) or window-local x,y. count: 2 double-clicks; button: \"right\" right-clicks (opens a context menu). Background delivery by default. Check effect and escalation in the result before retrying.", "Clicking", "Clicked"),
   drag: tool("Press, drag, and release between two window-local points.", "Dragging", "Dragged"),
   type_text: tool("Insert text into a focused or targeted element. Element form sets the value through accessibility; x,y form clicks to focus first, which fixes web and Electron inputs.", "Typing text", "Typed text"),
-  press_key: tool("Press one key (for example Return, Escape, Tab, a) with optional modifiers, targeted at a pid or element.", "Pressing key", "Pressed key"),
-  hotkey: tool("Press a key combination such as [\"cmd\",\"c\"] or [\"ctrl\",\"s\"] against a pid without changing focus.", "Pressing hotkey", "Pressed hotkey"),
+  press_key: tool("Press one key (for example return, escape, tab, a), or a shortcut with modifiers (key \"c\", modifiers [\"cmd\"]), targeted at a pid or element without changing focus.", "Pressing key", "Pressed key"),
   set_value: tool("Set the whole value of a non-text control (popup button, checkbox, slider) through accessibility. Also the reliable commit path for minimized windows.", "Setting value", "Set value"),
   scroll: tool("Scroll an element or window by wheel events or keystrokes; `by` takes line or page.", "Scrolling", "Scrolled"),
   invoke_menu: tool("Invoke a native application menu path such as [\"File\",\"Save\"]. Refuses missing, ambiguous, or disabled items; verify the effect afterwards.", "Invoking menu", "Invoked menu"),
   launch_app: tool("Launch an app in the background without stealing focus. macOS uses bundle_id; Windows and Linux use name or a launch path. Returns pid and windows. Confirm with the user before launching apps they did not ask for.", "Launching app", "Launched app"),
   set_window_frame: tool("Move and resize a window to an exact frame, then read the geometry back.", "Setting window frame", "Set window frame"),
   bring_to_front: tool("Activate an app and leave it in the foreground. Use only when the user asked for a visible window or background delivery was refused.", "Bringing window to front", "Brought window to front"),
+  // Driver 0.87: hover-only controls and tooltips; also a run_steps step.
+  hover: call(),
   // Browser.
-  get_browser_state: tool("Bind a Chrome, Edge, Brave, or Electron window to its page and return a semantic snapshot with refs for cua_browser_click, cua_browser_type and cua_browser_select. Refs expire on the next snapshot.", "Reading browser state", "Read browser state", "browser"),
+  get_browser_state: tool("Bind a Chrome, Edge, Brave, or Electron window by pid and window_id. Returns a target_id and its tabs (tab_id, title, URL) for cua_browser_cdp. If refused, follow detail.next_call to cua_browser_prepare.", "Reading browser state", "Read browser state", "browser"),
   browser_prepare: tool("Prepare a DevTools endpoint for a browser. With allow_launch it can start a separate, isolated driver-owned Chromium; attaching to a signed-in profile needs the Signed-in browser profiles plugin setting.", "Preparing the browser", "Prepared the browser", "browser"),
-  browser_navigate: tool("Navigate a bound tab to an http, https, or about URL.", "Navigating the browser", "Navigated the browser", "browser"),
-  browser_click: tool("Click a page element by ref from cua_get_browser_state or by viewport coordinates.", "Clicking in the browser", "Clicked in the browser", "browser"),
-  browser_type: tool("Type into a page element by ref.", "Typing in the browser", "Typed in the browser", "browser"),
-  browser_select: tool("Choose one option of a native <select> by ref, by its exact label or value, without opening the popup.", "Choosing in the browser", "Chose in the browser", "browser"),
-  browser_pointer: tool("Hover, right-click, double-click, scroll, or drag inside a bound tab.", "Using the pointer in the browser", "Used the pointer in the browser", "browser"),
-  browser_dialog: tool("Inspect or resolve a JavaScript alert, confirm, or prompt dialog.", "Handling the browser dialog", "Handled the browser dialog", "browser"),
-  browser_download: tool("Trigger one download from a live page ref and save it inside an approved, existing absolute directory. Confirm the destination with the user.", "Downloading in the browser", "Downloaded in the browser", "browser"),
-  browser_set_input_files: tool("Attach explicit absolute local files to a live <input type=file> ref. Only upload files the user asked you to upload.", "Attaching files in the browser", "Attached files in the browser", "browser"),
+  // Driver 0.85 replaced the per-action browser tools with this one; its policy allows tab commands only (no downloads, file inputs or cookies).
+  browser_cdp: tool("Send one Chrome DevTools Protocol command to a tab bound by cua_get_browser_state (target_id, tab_id): Page.navigate, Runtime.evaluate (JavaScript in the page), Accessibility.getFullAXTree, Page.captureScreenshot, Input.insertText, Input.dispatchMouseEvent or Input.dispatchKeyEvent, Page.handleJavaScriptDialog. Tab commands only: no downloads, file uploads or cookies.", "Sending a browser command", "Sent a browser command", "browser"),
   // Clipboard.
   clipboard_read: tool("List clipboard content types and optionally return the plain text.", "Reading clipboard", "Read clipboard", "clipboard"),
   clipboard_write: tool("Replace the clipboard with text, an image file, or a file reference.", "Writing clipboard", "Wrote clipboard", "clipboard"),
-  // Reachable through cua_call: the driver's guide, diagnostics, cursor cosmetics, legacy aliases.
-  get_guide: call(),
-  get_screen_size: call(),
-  get_cursor_position: call(),
-  move_cursor: call(),
+  // Reachable through cua_call: diagnostics, cursor cosmetics, session listings.
   parse_visual_regions: call(),
   check_permissions: call(),
   health_report: call(),
   check_for_update: call(),
   get_config: call(),
   get_agent_cursor_state: call(),
-  set_agent_cursor_badge: call(),
-  set_agent_cursor_enabled: call(),
-  set_agent_cursor_motion: call(),
-  set_agent_cursor_theme: call(),
+  // Driver 0.86: one setter for the agent cursor's visibility and badge.
+  set_agent_cursor: call(),
   get_recording_state: call(),
   list_sessions: call(),
   get_session: call(),
-  // Experimental reduced-motion emulation for a driver-owned tab.
-  browser_motion_policy: call("browser"),
-  // Read-only as of driver 0.54 (JavaScript and page actions removed): page text and DOM queries, the only reader for Safari and Firefox.
-  page: call("browser"),
-  // Off until the user turns them on: code execution, process control,
-  // installs, driver configuration, recordings, virtual displays.
-  run_script: off(),
+  // Off until the user turns them on: process control, driver configuration,
+  // recordings, virtual displays.
   kill_app: off(),
-  install_extension: off(),
-  install_ffmpeg: off(),
   set_config: off(),
-  replay_trajectory: off(),
   start_recording: off(),
   stop_recording: off(),
   // Driver 0.59: adds a virtual display to the Mac's display arrangement; windows moved there leave the user's view.
@@ -171,20 +147,25 @@ export function requestsExistingProfile(tool: string, args: Readonly<Record<stri
 /**
  * Calls that reach past the target window: clipboard text, the whole screen,
  * local files, code execution. Each reason completes "The agent wants to …".
+ * Tools of older drivers stay listed, so a user there who turns one on is still asked.
  */
 const SENSITIVE_TOOLS: Readonly<Record<string, string>> = {
   clipboard_write: "replace what is on your clipboard",
   get_desktop_state: "capture your whole screen, every window included",
+  kill_app: "force-quit an app",
+  set_config: "change Cua Driver's configuration",
+  start_recording: "record your screen",
+  agent_display: "add or remove a virtual display on this machine",
+  // Removed in driver 0.82 to 0.86.
   browser_set_input_files: "upload files from this machine to a web page",
   browser_download: "save a file from a web page to this machine",
   run_script: "run a script on this machine",
-  kill_app: "force-quit an app",
   install_extension: "install a browser extension",
-  set_config: "change Cua Driver's configuration",
-  start_recording: "record your screen",
   replay_trajectory: "replay recorded actions",
-  agent_display: "add or remove a virtual display on this machine",
 };
+
+/** CDP methods of browser_cdp that run JavaScript in the page. */
+const PAGE_SCRIPT_METHODS: ReadonlySet<string> = new Set(["Runtime.evaluate", "Runtime.callFunctionOn", "Runtime.compileScript", "Runtime.runScript"]);
 
 export interface SensitiveAction {
   /** What an approval "for this thread" covers. */
@@ -194,8 +175,9 @@ export interface SensitiveAction {
 
 /**
  * Why a call needs the user's approval while **Ask before sensitive actions**
- * is on, or null when it does not. Listing clipboard types or preparing an
- * isolated browser asks nothing.
+ * is on, or null when it does not. Listing clipboard types, preparing an
+ * isolated browser, a browser command that runs no page JavaScript, and a
+ * screen-size or pointer read ask nothing.
  */
 export function sensitiveAction(name: string, args: Readonly<Record<string, unknown>>): SensitiveAction | null {
   if (name === "clipboard_read") {
@@ -204,13 +186,20 @@ export function sensitiveAction(name: string, args: Readonly<Record<string, unkn
   if (requestsExistingProfile(name, args)) {
     return { key: "browser_prepare:existing_profile", reason: "attach to your signed-in browser, with everything you are logged in to" };
   }
+  if (name === "browser_cdp") {
+    return typeof args.method === "string" && PAGE_SCRIPT_METHODS.has(args.method)
+      ? { key: "browser_cdp:script", reason: "run JavaScript in a web page, with that page's access to what you are signed in to" }
+      : null;
+  }
+  // Only the screen size or the pointer position: no screenshot.
+  if (name === "get_desktop_state" && (args.metadata_only === "display" || args.metadata_only === "pointer")) return null;
   const reason = SENSITIVE_TOOLS[name];
   return reason === undefined ? null : { key: name, reason };
 }
 
 /** Tools that may ask first, for the settings list. */
 export function mayAskFirst(name: string): boolean {
-  return name === "clipboard_read" || name === "browser_prepare" || SENSITIVE_TOOLS[name] !== undefined;
+  return name === "clipboard_read" || name === "browser_prepare" || name === "browser_cdp" || SENSITIVE_TOOLS[name] !== undefined;
 }
 
 export function presentationFor(name: string, driverTool: DriverTool | undefined): {

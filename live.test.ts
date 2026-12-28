@@ -6,13 +6,13 @@
  *
  * Skipped unless CUA_LIVE=1. They drive real apps in the background:
  *   CUA_LIVE=1 npx vitest run live.test.ts
- * The browser check also needs a Chrome started with remote debugging and its
- * own profile, and its pid:
+ * The browser check (Cua Driver 0.85.0 or later) also needs a Chrome started
+ * with remote debugging and its own profile, and its pid:
  *   open -g -na "Google Chrome" --args --remote-debugging-port=9555 \
  *     --user-data-dir=/tmp/cua-live-profile --no-first-run about:blank
  *   CUA_LIVE=1 CUA_LIVE_CHROME_PID=<pid> npx vitest run live.test.ts
  */
-import { mkdtempSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -97,18 +97,18 @@ describe.skipIf(!LIVE)("live against the installed Cua Driver", () => {
 
     const described = textOf(await call("cua_describe", {}));
     expect(described).toMatch(/Dedicated tools \(call them directly\):\n- cua_/);
-    expect(described).toMatch(/- run_script: /);
+    expect(described).toMatch(/- kill_app: /);
 
     const steps = textOf(await call("cua_describe", { tool: "run_steps" }));
     expect(steps).toMatch(/^run_steps \(Call it as cua_run_steps\.\)/);
     expect(steps).toContain("\"steps\"");
 
-    const refused = await call("cua_call", { tool: "run_script", arguments: { language: "applescript", source: "beep" } });
+    const refused = await call("cua_call", { tool: "kill_app", arguments: { pid: 1 } });
     expect(typeof refused !== "string" && refused.isError).toBe(true);
     expect(textOf(refused)).toMatch(/turned off/);
 
-    const size = structuredOf(await call("cua_call", { tool: "get_screen_size", arguments: {} }));
-    expect(Object.keys(size).length).toBeGreaterThan(0);
+    const permissions = structuredOf(await call("cua_call", { tool: "check_permissions", arguments: {} }));
+    expect(Object.keys(permissions).length).toBeGreaterThan(0);
   }, 60_000);
 
   it("computes 6 × 7 in Calculator through the plugin's tools", async () => {
@@ -157,24 +157,20 @@ describe.skipIf(!LIVE)("live against the installed Cua Driver", () => {
       expect(textOf(final)).toMatch(/\b42\b/);
     } finally {
       // kill_app is off by default; quit the way a person would.
-      await call("cua_hotkey", { pid, keys: ["cmd", "q"] });
+      await call("cua_press_key", { pid, key: "q", modifiers: ["cmd"] });
     }
   }, 120_000);
 
   it.skipIf(!Number.isInteger(CHROME_PID) || CHROME_PID <= 0)(
-    "downloads a file from a page in an attached Chrome profile",
+    "navigates, acts and reads a page in an attached Chrome profile through cua_browser_cdp",
     async () => {
       const server: Server = createServer((_request, response) => {
         response.setHeader("content-type", "text/html");
         response.end(`<!doctype html><title>Live report</title><h1>Live report</h1>
-<button id="get" type="button">Get report</button>
+<button id="get" type="button">Get report</button><p id="out"></p>
 <script>
 document.getElementById("get").addEventListener("click", () => {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob(["VIN,Year\\n1HGCM82633A004352,2019\\n"], { type: "text/csv" }));
-  link.download = "report.csv";
-  document.body.appendChild(link);
-  link.click();
+  document.getElementById("out").textContent = "VIN 1HGCM82633A004352";
 });
 </script>`);
       });
@@ -194,31 +190,25 @@ document.getElementById("get").addEventListener("click", () => {
       const windows = structuredOf(await call("cua_list_windows", { pid: CHROME_PID }));
       const window = (windows.windows as Array<{ window_id: number; is_on_screen: boolean }>).find((entry) => entry.is_on_screen)
         ?? (windows.windows as Array<{ window_id: number }>)[0]!;
-      const prepared = textOf(
-        await call("cua_browser_prepare", { pid: CHROME_PID, window_id: window.window_id, strategy: { kind: "existing_profile" } }),
-      );
-      expect(prepared).toMatch(/endpoint available/);
+      await call("cua_browser_prepare", { pid: CHROME_PID, window_id: window.window_id, strategy: { kind: "existing_profile" } });
 
       const bound = structuredOf(await call("cua_get_browser_state", { pid: CHROME_PID, window_id: window.window_id }));
       const target_id = bound.target_id as string;
       const tab_id = (bound.tabs as Array<{ tab_id: string }>)[0]!.tab_id;
-      await call("cua_browser_navigate", { target_id, tab_id, url });
+      expect(target_id, JSON.stringify(bound).slice(0, 300)).toBeTruthy();
+      const cdp = (method: string, params: Json) => call("cua_browser_cdp", { target_id, tab_id, method, params });
+      await cdp("Page.navigate", { url });
 
-      let ref: string | undefined;
-      for (let attempt = 0; attempt < 10 && ref === undefined; attempt += 1) {
-        const snapshot = structuredOf(
-          await call("cua_get_browser_state", { target_id, tab_id, snapshot_format: "semantic_v2", query: "Get report" }),
-        );
-        ref = ((snapshot.refs ?? []) as Array<{ name: string; ref: string }>).find((entry) => entry.name === "Get report")?.ref;
-        if (ref === undefined) await new Promise((resolve) => setTimeout(resolve, 300));
+      let heading = "";
+      for (let attempt = 0; attempt < 10 && !heading.includes("Live report"); attempt += 1) {
+        heading = JSON.stringify(structuredOf(await cdp("Runtime.evaluate", { expression: "document.querySelector('h1')?.innerText ?? ''", returnByValue: true })));
+        if (!heading.includes("Live report")) await new Promise((resolve) => setTimeout(resolve, 300));
       }
-      expect(ref).toBeDefined();
+      expect(heading).toContain("Live report");
 
-      const destination = realpathSync(mkdtempSync(join(tmpdir(), "cua-live-download-")));
-      const downloaded = textOf(await call("cua_browser_download", { target_id, tab_id, ref, destination_root: destination }));
-      expect(downloaded).toMatch(/download completed/);
-      const [file] = readdirSync(destination);
-      expect(readFileSync(join(destination, file!), "utf8")).toContain("1HGCM82633A004352");
+      await cdp("Runtime.evaluate", { expression: "document.getElementById('get').click()" });
+      const out = JSON.stringify(structuredOf(await cdp("Runtime.evaluate", { expression: "document.getElementById('out').textContent", returnByValue: true })));
+      expect(out).toContain("1HGCM82633A004352");
     },
     120_000,
   );

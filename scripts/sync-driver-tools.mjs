@@ -18,6 +18,9 @@
  * Reading tools/list needs no macOS permissions. On macOS, `cua-driver mcp`
  * proxies to CuaDriver.app and launches it when needed; `--direct` runs the
  * driver inside the MCP process instead, for a machine without the app.
+ * `--legacy-mcp` lists the individual tools the plugin offers (bare `mcp`
+ * serves the packed apps/computer/browser tools since Cua Driver 0.77.0), so
+ * this script needs a driver of 0.77.0 or later.
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -39,7 +42,7 @@ const RELEASE_ASSETS = ["install.sh", "_install-rust.sh", "install.ps1"];
 const TAGGED_SOURCES = ["_install-common.sh", "_install-common.psm1"];
 const summaryFlag = process.argv.indexOf("--summary");
 const summaryPath = summaryFlag >= 0 ? process.argv[summaryFlag + 1] : undefined;
-const mcpArgs = process.argv.includes("--direct") ? ["mcp", "--direct"] : ["mcp"];
+const mcpArgs = ["mcp", ...(process.argv.includes("--direct") ? ["--direct"] : []), "--legacy-mcp"];
 const TIMEOUT_MS = 60_000;
 
 function listTools() {

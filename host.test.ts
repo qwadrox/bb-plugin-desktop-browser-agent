@@ -5,7 +5,9 @@ import {
   candidateBinaryPaths,
   createCuaHostEntry,
   mapContent,
+  mcpArguments,
   parseDaemonGrants,
+  parseDriverVersion,
   parsePermissions,
   parseUpdateCheck,
   type ExecResult,
@@ -194,6 +196,19 @@ describe("candidateBinaryPaths", () => {
   });
 });
 
+describe("mcpArguments", () => {
+  it("asks Cua Driver 0.77.0 and later for its individual tools, and older drivers for plain mcp", () => {
+    expect(mcpArguments("0.73.7")).toEqual(["mcp"]);
+    expect(mcpArguments("0.76.8")).toEqual(["mcp"]);
+    expect(mcpArguments("0.77.0")).toEqual(["mcp", "--legacy-mcp"]);
+    expect(mcpArguments("0.87.0")).toEqual(["mcp", "--legacy-mcp"]);
+    expect(mcpArguments("1.0.0-beta.1")).toEqual(["mcp", "--legacy-mcp"]);
+    expect(mcpArguments(null)).toEqual(["mcp", "--legacy-mcp"]);
+    expect(parseDriverVersion("cua-driver 0.87.0\n")).toBe("0.87.0");
+    expect(parseDriverVersion("\n")).toBeNull();
+  });
+});
+
 describe("parsePermissions / mapContent", () => {
   it("reads nested grant objects and tolerates unknown shapes", () => {
     expect(
@@ -319,6 +334,7 @@ describe("cua host entry", () => {
     expect(failed.isError).toBe(true);
 
     expect(spawnMcp).toHaveBeenCalledTimes(1);
+    // The mock driver reports 0.23.2, which predates --legacy-mcp.
     expect(spawnMcp).toHaveBeenCalledWith("/Users/test/.local/bin/cua-driver", ["mcp"]);
     expect(server.calls).toEqual([
       { name: "click", arguments: { pid: 1, session: "bb-thr_1" } },
@@ -340,6 +356,19 @@ describe("cua host entry", () => {
     await harness.experimental_dispose();
   });
 
+
+  it("serves a driver of 0.77.0 or later its individual tools with --legacy-mcp", async () => {
+    const server = fakeMcpServer([{ name: "list_windows", inputSchema: { type: "object", properties: {} } }]);
+    const base = deps({ server });
+    const exec = vi.fn(async (command: string, args: readonly string[]): Promise<ExecResult> =>
+      args[0] === "--version" ? { code: 0, stdout: "cua-driver 0.87.0\n", stderr: "" } : base.exec(command, args),
+    );
+    const { entry, spawnMcp } = deps({ server, exec });
+    const harness = experimental_createHostEntryHarness(entry);
+    await harness.experimental_call("callTool", { name: "list_windows", arguments: {}, grants: [] });
+    expect(spawnMcp).toHaveBeenCalledWith("/Users/test/.local/bin/cua-driver", ["mcp", "--legacy-mcp"]);
+    await harness.experimental_dispose();
+  });
   it("runs the official installer from a temp script, streams output, and re-resolves the binary", async () => {
     const { entry, written, processes, installedRef } = deps({ installed: false });
     const harness = experimental_createHostEntryHarness(entry);
@@ -565,7 +594,8 @@ describe("cua host entry", () => {
     await harness.experimental_call("callTool", { name: "list_windows", arguments: {}, grants: [] });
 
     expect(exec).toHaveBeenCalledWith("systemctl", ["--user", "show-environment"], expect.any(Number));
-    expect(spawnMcp).toHaveBeenCalledWith("/home/test/.local/bin/cua-driver", ["mcp"], {
+    // This exec answers no --version, and a driver of unknown version is taken as new.
+    expect(spawnMcp).toHaveBeenCalledWith("/home/test/.local/bin/cua-driver", ["mcp", "--legacy-mcp"], {
       DISPLAY: ":0",
       WAYLAND_DISPLAY: "wayland-1",
       XAUTHORITY: "/run/user/1000/xauth_cookie",
@@ -591,7 +621,7 @@ describe("cua host entry", () => {
     });
     const harness1 = experimental_createHostEntryHarness(noSystemd.entry);
     await harness1.experimental_call("callTool", { name: "list_windows", arguments: {}, grants: [] });
-    expect(noSystemd.spawnMcp).toHaveBeenCalledWith("/home/test/.local/bin/cua-driver", ["mcp"]);
+    expect(noSystemd.spawnMcp).toHaveBeenCalledWith("/home/test/.local/bin/cua-driver", ["mcp", "--legacy-mcp"]);
     await harness1.experimental_dispose();
 
     const server2 = fakeMcpServer([{ name: "list_windows", inputSchema: { type: "object", properties: {} } }]);
@@ -612,7 +642,7 @@ describe("cua host entry", () => {
     const harness2 = experimental_createHostEntryHarness(ownDisplay.entry);
     await harness2.experimental_call("callTool", { name: "list_windows", arguments: {}, grants: [] });
     expect(skippedExec).not.toHaveBeenCalledWith("systemctl", expect.anything(), expect.anything());
-    expect(ownDisplay.spawnMcp).toHaveBeenCalledWith("/home/test/.local/bin/cua-driver", ["mcp"]);
+    expect(ownDisplay.spawnMcp).toHaveBeenCalledWith("/home/test/.local/bin/cua-driver", ["mcp", "--legacy-mcp"]);
     await harness2.experimental_dispose();
   });
 });

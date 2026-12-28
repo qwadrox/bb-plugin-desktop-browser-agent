@@ -6,8 +6,8 @@ Everything the [README](../README.md) leaves out: setup by hand, every setting, 
 
 | Surface | Details |
 | --- | --- |
-| Agent tools | Read from each machine's own Cua Driver (`tools/list`), so a newer driver's tools and arguments reach agents without a plugin release. With Cua Driver 0.37.0: 33 dedicated `cua_*` tools (desktop, browser, clipboard, and `cua_run_steps`, the driver's default way to act), 18 more through `cua_call`, and 9 off until you enable them. Plus `cua_call`, `cua_describe` and `cua_status`. Screenshots come back as images the model can see. |
-| Exposure policy | Every driver tool is a dedicated tool, reachable only through `cua_call`, or off. Code execution (`run_script`), `kill_app`, recording, driver configuration and extension installs start off. A tool new to this plugin is reachable through `cua_call` if the driver marks it read-only, and off otherwise. `cua_call` obeys the same policy. |
+| Agent tools | Read from each machine's own Cua Driver (`tools/list`), so a newer driver's tools and arguments reach agents without a plugin release. With Cua Driver 0.87.0: 20 dedicated `cua_*` tools (desktop, browser, clipboard, and `cua_run_steps`, the driver's default way to act), 11 more through `cua_call`, and 5 off until you enable them. Plus `cua_call`, `cua_describe` and `cua_status`. Screenshots come back as images the model can see. |
+| Exposure policy | Every driver tool is a dedicated tool, reachable only through `cua_call`, or off. `kill_app`, recording, driver configuration and virtual displays start off. A tool new to this plugin is reachable through `cua_call` if the driver marks it read-only, and off otherwise. `cua_call` obeys the same policy. |
 | Drift report | The plugin compares each machine's driver with the one it was tested with and names new, removed and changed tools in `bb cua status`, `bb cua drift`, the settings page, and one line in agent instructions. |
 | Pinned installs | Install and update target the tested driver by default. The plugin downloads that release's installer files from GitHub and runs them only if each matches a checksum recorded in this repo. The newest release is a separate, explicitly untested choice. |
 | Agent skill | `desktop-browser-agent`: the upstream Cua Driver 0.36 loop (narrow reads, `run_steps` with `observe`, verify at checkpoints) plus bb rules: what to do when a tool is off, and when to stop and ask before sending or deleting. |
@@ -32,7 +32,7 @@ Everything the [README](../README.md) leaves out: setup by hand, every setting, 
 
   ```sh
   # macOS / Linux
-  CUA_DRIVER_RS_VERSION=0.37.0 /bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"
+  CUA_DRIVER_RS_VERSION=0.87.0 /bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"
   cua-driver doctor
   # macOS only: grant Accessibility + Screen Recording, then relaunch CuaDriver.app
   cua-driver permissions grant
@@ -40,7 +40,7 @@ Everything the [README](../README.md) leaves out: setup by hand, every setting, 
 
   ```powershell
   # Windows
-  $env:CUA_DRIVER_RS_VERSION="0.37.0"; irm https://cua.ai/driver/install.ps1 | iex
+  $env:CUA_DRIVER_RS_VERSION="0.87.0"; irm https://cua.ai/driver/install.ps1 | iex
   cua-driver autostart kick
   ```
 
@@ -100,7 +100,7 @@ tool:
 
 ```sh
 bb cua tools                      # every tool, its exposure, and why
-bb cua expose run_script call     # allow code execution through cua_call
+bb cua expose kill_app call       # allow force-quitting apps through cua_call
 bb cua expose click off
 bb cua expose click default       # back to the bundled decision
 ```
@@ -112,7 +112,7 @@ do on the machine, Cua Driver's own permission mode decides.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| Browser window tools | on | Cua Driver's `cua_browser_*` tools, no extension needed. Off turns the group off, `cua_call` included; the extension's `browser_*` tools have their own switch. |
+| Browser window tools | on | Cua Driver's `cua_get_browser_state`, `cua_browser_prepare` and `cua_browser_cdp`, no extension needed. Off turns the group off, `cua_call` included; the extension's `browser_*` tools have their own switch. |
 | Clipboard tools | on | Off turns `cua_clipboard_read` / `cua_clipboard_write` off, `cua_call` included. |
 | Signed-in browser profiles | off | Lets the browser window tools attach to a signed-in Chrome, Edge or Brave window (see [Signed-in browser profiles](#signed-in-browser-profiles)). |
 | Browser extension | off | Offers the `browser_*` tools of the optional extension (see [Browser extension](#browser-extension-optional)). Set in its own card or with `bb cua browser on\|off`. |
@@ -127,15 +127,13 @@ person's signed-in profile: reading it needs the driver service started with
 settings to allow it. The plugin then restarts the service on macOS with that
 grant (through LaunchServices, so it keeps CuaDriver.app's permissions) and
 agents attach with `cua_browser_prepare({pid, window_id, strategy: {kind:
-"existing_profile"}})`. Once attached, browser tools work in their own tab
+"existing_profile"}})`. Once attached, `cua_browser_cdp` works in its own tab
 while you use other tabs in the same window. Window tools such as
 `cua_get_window_state` see only the tab that is showing. When the browser
 shares your screen, the first attach brings it to the front once to approve
 the connection, then your app comes back; the connection is reused for up to
 30 minutes idle and 8 hours in total. With the setting off, the plugin refuses
-that attach itself. Brave can be attached this way from Cua Driver 0.70.0
-on; an older driver refuses it, and agents use the extension's `browser_*`
-tools or the window tools there. Turning the setting off blocks those attaches at once, but the running
+that attach itself. Turning the setting off blocks those attaches at once, but the running
 service keeps the grant until it restarts: run `cua-driver stop` to drop it
 now. The plugin never removes a grant itself, since someone else may have
 started the service that way. On Linux and Windows, start
@@ -261,7 +259,7 @@ The host worker then:
 
 1. stops a running driver, if any,
 2. for the tested release, downloads `install.sh` and `_install-rust.sh`
-   (`install.ps1` on Windows) from the `cua-driver-rs-v0.37.0` GitHub release
+   (`install.ps1` on Windows) from the `cua-driver-rs-v0.87.0` GitHub release
    and the `_install-common` helper from the same tag, and refuses to run any
    file whose sha256 differs from `src/driver-installer.json`; for the newest
    release, downloads Cua's one-line script from cua.ai instead,
@@ -327,7 +325,7 @@ thread turn ──▶ bb server (plugin server.ts)
                  │  cua_* tool execute(): thread → environment → hostId
                  ▼
              bb host daemon on that machine (plugin host.ts)
-                 │  spawns `cua-driver mcp` once, keeps one MCP stdio session
+                 │  spawns `cua-driver mcp --legacy-mcp` once, keeps one MCP stdio session
                  ▼
              Cua Driver runtime ──▶ desktop / browser
 ```
@@ -336,6 +334,10 @@ thread turn ──▶ bb server (plugin server.ts)
   the plugin ships no native binaries and works on every enrolled machine that
   has Cua Driver on `PATH`, `~/.local/bin`, `%LOCALAPPDATA%\Programs\Cua`, or
   `CUA_DRIVER_PATH`.
+- From Cua Driver 0.77.0 on, plain `cua-driver mcp` serves the driver's
+  packed `apps`, `computer` and `browser` tools; the host runs
+  `cua-driver mcp --legacy-mcp`, which serves the individual tools the plugin
+  offers. A driver older than 0.77.0 gets plain `cua-driver mcp`.
 - One persistent transport per machine keeps browser refs, recordings, and
   named sessions valid across calls. It disconnects after 10 idle minutes and
   reconnects on the next call.
@@ -357,17 +359,18 @@ thread turn ──▶ bb server (plugin server.ts)
 - Attaching to a signed-in browser profile requires a launch grant on the
   machine (`--grant existing-profile`). The plugin adds it only while
   **Signed-in browser profiles** is on (see [Signed-in browser profiles](#signed-in-browser-profiles)).
-- Tools that run code, kill processes, record, add virtual displays, or
-  change the driver's own configuration are off until you expose them. An agent told a tool is off is
+- Tools that kill processes, record, add virtual displays, or change the
+  driver's own configuration are off until you expose them. An agent told a tool is off is
   also told not to get the same result another way.
 - With **Ask before sensitive actions** on, these calls wait for your answer
   in the thread: reading clipboard text, writing the clipboard, capturing the
-  whole screen, uploading or downloading files, attaching to a signed-in
-  browser, and the `run_script`, `kill_app`, `install_extension`, `set_config`,
-  `start_recording`, `replay_trajectory` and `agent_display` tools once you
-  expose them.
-  `install_ffmpeg` and `stop_recording` are off by default and do not
-  ask when exposed. **Allow once**, **Allow for this thread** (until the
+  whole screen (`cua_get_desktop_state`, except a `metadata_only` read of the
+  screen size or pointer), running JavaScript in a web page
+  (`cua_browser_cdp` with `Runtime.evaluate` or `Runtime.callFunctionOn`),
+  uploading files through the extension, attaching to a signed-in browser,
+  and the `kill_app`, `set_config`, `start_recording` and `agent_display`
+  tools once you expose them. `stop_recording` is off by default and does
+  not ask when exposed. **Allow once**, **Allow for this thread** (until the
   thread is archived or the plugin reloads), or **Don't allow**; an
   unanswered request is refused after ten minutes. The first `browser_*` call
   in a thread asks under "Allow agents in your browser?", and one answer

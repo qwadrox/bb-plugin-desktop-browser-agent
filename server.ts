@@ -387,7 +387,7 @@ export default async function plugin(bb: BbPluginApi) {
       type: "boolean",
       label: "Ask before sensitive actions",
       description:
-        "Ask in the thread before an agent reads clipboard text, writes the clipboard, captures the whole screen, uploads or downloads files, attaches to a signed-in browser, first uses the browser extension in a thread, or uses a tool that runs code, force-quits apps, records the screen, or changes the driver. Off runs them without asking.",
+        "Ask in the thread before an agent reads clipboard text, writes the clipboard, captures the whole screen, uploads files, runs JavaScript in a web page, attaches to a signed-in browser, first uses the browser extension in a thread, or uses a tool that runs code, force-quits apps, records the screen, or changes the driver. Off runs them without asking.",
       default: false,
     },
     sessionPrefix: {
@@ -945,7 +945,7 @@ export default async function plugin(bb: BbPluginApi) {
     reason:
       "work in the tabs of your own signed-in browser, through the Browser Bridge for bb extension. One answer covers every browser_* tool in this thread",
   };
-  // An upload sends local files to a website, so it asks on its own, like cua_browser_set_input_files.
+  // An upload sends local files to a website, so it asks on its own.
   const BROWSER_UPLOAD_ACTION = {
     key: "browser_upload",
     title: "Allow file uploads in your browser?",

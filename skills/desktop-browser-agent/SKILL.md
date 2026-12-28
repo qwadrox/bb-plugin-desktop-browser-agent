@@ -20,7 +20,7 @@ asked for the UI.
 | The task is in… | Use |
 | --- | --- |
 | A web page, and you have `browser_*` tools | `browser_*` (background tabs of the user's own browser, any Chromium incl. Brave) |
-| A web page, no `browser_*` tools | `cua_browser_*` in Chrome or Edge; window tools otherwise |
+| A web page, no `browser_*` tools | `cua_get_browser_state` + `cua_browser_cdp` in Chrome, Edge or Brave; window tools otherwise |
 | A desktop app, or a browser page `browser_*` cannot reach | `cua_get_window_state` + `cua_run_steps` |
 
 Before handing a step to the user (picking a file, clicking something),
@@ -32,15 +32,15 @@ and `browser_upload` attaches files without a picker.
 - Everyday actions have their own `cua_*` tools. Less common tools are
   reachable through `cua_call {tool, arguments}`; `cua_describe` lists them
   and shows any tool's full schema.
-- The user decides which tools are on. Code execution (`run_script`),
-  `kill_app`, recording, driver configuration and extension installs are off
-  unless they enabled them, and the browser or clipboard tools may be off too.
+- The user decides which tools are on. `kill_app`, recording, driver
+  configuration and virtual displays are off unless they enabled them, and
+  the browser or clipboard tools may be off too.
   When a tool says it is off, tell the user, and do not reach the same result
   another way (shell, `osascript`, AppleScript, `kill`, another automation
   tool). They can turn it on in Settings → Plugins → Desktop & Browser Agent → Agent tools.
 - The user may have asked to approve sensitive calls (clipboard text,
-  whole-screen capture, file uploads and downloads, attaching to a signed-in
-  browser, the first `browser_*` call in a thread). Such a call waits for their answer in the thread; if it is not
+  whole-screen capture, file uploads, attaching to a signed-in browser,
+  JavaScript in a web page, the first `browser_*` call in a thread). Such a call waits for their answer in the thread; if it is not
   allowed, continue without it.
 - Sessions are managed for you. Do not call `start_session` or `end_session`,
   and never run `cua-driver stop`.
@@ -74,16 +74,16 @@ and `browser_upload` attaches files without a picker.
    ```
 
    Read `steps[].ok` and `failed_step`; steps before a failure ran and are not
-   rolled back. Split the batch where an answer decides the next step. For a
-   UI that updates late, put `wait_for` or `expect` on the step rather than
-   a fixed `delay_ms` or a sleep.
+   rolled back. Split the batch where an answer decides the next step, and
+   end it at a step that reveals a control (a menu, a dialog): read the
+   window, then send the next batch with the new tokens.
 5. **Re-read with `since: "latest"`** to get only changed rows. Pass
    `include_screenshot: false` for routine reads (the tree is what you act
    on); to just look, pass `include_accessibility_tree: false`. A read that
    shows no change will not change on its own: act, or take a screenshot
    for what the tree lacks, instead of reading again.
 6. **Verify at checkpoints** (after a meaningful change, before finishing)
-   with `cua_verify_state` or one targeted read. A successful call or
+   with the batch's `observe` or one targeted read (`query`). A successful call or
    `effect: "unverifiable"` is not proof the task is done: the requested
    result has to be visible in a fresh read. If an action changed nothing,
    try another way rather than the same call. Once the result is there,
@@ -188,33 +188,43 @@ window, pid or foreground attach.
 
 ## Browser windows
 
-Bind a Chrome, Edge or Electron window with
-`cua_get_browser_state {pid, window_id}`, then use `cua_browser_click`,
-`cua_browser_type`, `cua_browser_select` (a native `<select>`, by label or
-value), `cua_browser_navigate` and `cua_browser_pointer` with the returned
-refs. If binding is refused, `detail.next_call` names the
-`cua_browser_prepare` call.
+Bind a Chrome, Edge, Brave or Electron window with
+`cua_get_browser_state {pid, window_id}`: it returns a `target_id` and the
+window's tabs, each with a `tab_id`. If binding is refused,
+`detail.next_call` names the `cua_browser_prepare` call. Then send one
+DevTools command per `cua_browser_cdp {target_id, tab_id, method, params}`:
 
+- Navigate with `Page.navigate {url}` (http, https or about:blank).
+- Read with `Runtime.evaluate {expression, returnByValue: true}` (for
+  example `document.querySelector('main').innerText`), the page tree with
+  `Accessibility.getFullAXTree`, the viewport with `Page.captureScreenshot`.
+- Act with `Input.insertText`, `Input.dispatchKeyEvent` and
+  `Input.dispatchMouseEvent` (viewport CSS pixels; `mousePressed`, then
+  `mouseReleased`). Prefer these real events to a click by script for
+  controls that check for real input.
+- `interrupted_by_navigation: true` means the page was replaced: read again
+  before retrying. `browser_binding_stale` or `browser_tab_not_found`: bind
+  again.
+- A JavaScript alert, confirm or prompt blocks the tab (`detail.dialog` in
+  the refusal). Answer it with `Page.handleJavaScriptDialog {accept}`, and
+  accept only a step the user asked for.
+- Only tab commands pass: downloads, file inputs and cookies are refused.
+  Attach files with `browser_upload` if you have it, or through the window.
 - A browser people use daily is a signed-in profile. Attaching needs the
   **Signed-in browser profiles** setting; if the tool says it is off, ask the
   user instead of working around it.
-- Cua Driver before 0.70.0 refuses to attach Brave
-  (`browser_route_unavailable`). Then use the `browser_*` tools, or the
-  window tools; do not loop on `cua_browser_prepare`.
-- `cua_browser_*` tools act on one tab by `tab_id`, whichever tab the user
+- `cua_browser_cdp` acts on one tab by `tab_id`, whichever tab the user
   is looking at, so the user can keep working in other tabs. Window tools
-  see only the tab showing in that window; prefer `cua_browser_*` tools for
+  see only the tab showing in that window; prefer `cua_browser_cdp` for
   web pages, and the `browser_*` extension tools above when you have them.
-- If `cua_browser_prepare` refuses with `background_unavailable`, call it once
-  more with `delivery_mode: "foreground"` and tell the user in one line: the
-  browser comes to the front once to approve the connection, then their app
-  comes back. Later sessions reuse that connection (up to 30 minutes idle,
-  8 hours in total).
+- If `cua_browser_prepare` refuses with `background_unavailable`, call it
+  once more with `delivery_mode: "foreground"` and tell the user in one
+  line: the browser comes to the front once to approve the connection, then
+  their app comes back. An `Input.*` command refused in the background is
+  not a reason for foreground: act by script or through the window tools.
 - If browser tools still refuse, the page is still reachable: read it with
   `cua_get_window_state` and act with `cua_set_value` or `cua_click`. If the
   first read shows only browser chrome, read once more.
-- `cua_browser_download` saves into an existing folder the user approved;
-  confirm the folder first.
 
 ## Stop and ask
 

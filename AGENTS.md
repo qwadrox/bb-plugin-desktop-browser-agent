@@ -11,7 +11,7 @@ npm install            # if better-sqlite3 fails: --ignore-scripts, then PYTHON=
 npm run check          # typecheck (plugin + extension), tests, plugin build, extension build; CI runs these and test:network too
 npm run test:network   # recorded installer checksums against what GitHub serves
 npm run test:live      # CUA_LIVE=1: Calculator through this Mac's Cua Driver
-                       # CUA_LIVE_CHROME_PID=<pid> also runs a download check in a Chrome started with remote debugging (live.test.ts header)
+                       # CUA_LIVE_CHROME_PID=<pid> also runs a cua_browser_cdp check in a Chrome started with remote debugging (live.test.ts header)
 npm run build:extension && CHROMIUM=<path> npm run test:browser   # extension end to end in a throwaway headless Chromium
                        # CHROMIUM: Chrome for Testing or Chromium; default is a Playwright build in ~/Library/Caches/ms-playwright
 npm run sync:tools     # refresh the tested driver snapshot and installer checksums
